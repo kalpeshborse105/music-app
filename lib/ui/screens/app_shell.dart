@@ -1,10 +1,7 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart' hide SearchController;
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher.dart';
 
-import '../../core/share/share_links.dart';
 import '../../data/services/admob_service.dart';
 import '../../domain/playback/playback_controller.dart';
 import '../theme/app_colors.dart';
@@ -49,11 +46,6 @@ class _AppShellState extends State<AppShell> {
     RadioScreen(),
     ProfileScreen(),
   ];
-
-  Future<void> _openPlayStore() async {
-    final Uri uri = Uri.parse(ShareLinks.playStoreUrl);
-    await launchUrl(uri, mode: LaunchMode.externalApplication);
-  }
 
   void _onDestinationSelected(int i) {
     if (_index == i) {
@@ -121,40 +113,6 @@ class _AppShellState extends State<AppShell> {
                   child: const Icon(Icons.graphic_eq_rounded, color: Colors.white, size: 24),
                 ),
               ),
-              trailing: kIsWeb
-                  ? Padding(
-                      padding: const EdgeInsets.only(top: 12),
-                      child: Tooltip(
-                        message: 'Get app on Google Play',
-                        child: InkWell(
-                          onTap: _openPlayStore,
-                          borderRadius: BorderRadius.circular(12),
-                          child: Container(
-                            width: 44,
-                            height: 44,
-                            decoration: BoxDecoration(
-                              color: isDark
-                                  ? AppColors.primary.withValues(alpha: 0.16)
-                                  : AppColors.lightPrimaryAccent.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: isDark
-                                    ? AppColors.primary.withValues(alpha: 0.35)
-                                    : AppColors.lightPrimaryAccent.withValues(alpha: 0.28),
-                              ),
-                            ),
-                            child: Icon(
-                              Icons.shop_rounded,
-                              size: 22,
-                              color: isDark
-                                  ? AppColors.primaryLight
-                                  : AppColors.lightPrimaryAccent,
-                            ),
-                          ),
-                        ),
-                      ),
-                    )
-                  : null,
               destinations: <NavigationRailDestination>[
                 NavigationRailDestination(
                   icon: const Icon(Icons.home_outlined),

@@ -469,15 +469,27 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           Row(
             children: <Widget>[
               if (kIsWeb)
-                IconButton(
-                  icon: const Icon(Icons.shop_rounded, size: 22),
-                  tooltip: 'Get app on Google Play',
-                  onPressed: () {
-                    launchUrl(
-                      Uri.parse(ShareLinks.playStoreUrl),
-                      mode: LaunchMode.externalApplication,
-                    );
-                  },
+                Padding(
+                  padding: const EdgeInsets.only(right: 4),
+                  child: Tooltip(
+                    message: 'Get it on Google Play',
+                    child: InkWell(
+                      onTap: () {
+                        launchUrl(
+                          Uri.parse(ShareLinks.playStoreUrl),
+                          mode: LaunchMode.externalApplication,
+                        );
+                      },
+                      borderRadius: BorderRadius.circular(6),
+                      child: Image.asset(
+                        'assets/badges/google_play_badge.png',
+                        height: 40,
+                        fit: BoxFit.contain,
+                        filterQuality: FilterQuality.high,
+                        semanticLabel: 'Get it on Google Play',
+                      ),
+                    ),
+                  ),
                 ),
               IconButton(
                 icon: const Icon(Icons.search_rounded, size: 22),
