@@ -4,6 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Account Deletion Request - Kalpkrut Beats</title>
+  <meta name="description" content="Request permanent deletion of your Kalpkrut Beats account and associated data.">
+  <meta name="robots" content="noindex, follow">
+  <link rel="canonical" href="https://beats.kalpkrutinfotech.com/delete-account">
   <link rel="icon" type="image/png" href="/favicon.png"/>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -39,7 +42,7 @@
       border-radius: 10px;
     }
     .logo-container h1 {
-      font-size: 24px;
+      font-size: 22px;
       font-weight: 700;
       color: #9D4EDD;
     }
@@ -54,16 +57,14 @@
       line-height: 1.6;
       margin-bottom: 16px;
     }
+    strong { color: #E8E6F0; }
     ul {
-      margin-left: 20px;
+      margin: 0 0 24px 20px;
       color: #B3B0C2;
       font-size: 14px;
-      margin-bottom: 24px;
-      line-height: 1.6;
+      line-height: 1.7;
     }
-    .form-group {
-      margin-bottom: 20px;
-    }
+    .form-group { margin-bottom: 20px; }
     label {
       display: block;
       font-size: 13px;
@@ -82,9 +83,7 @@
       outline: none;
       transition: border-color 0.2s;
     }
-    input[type="email"]:focus {
-      border-color: #9D4EDD;
-    }
+    input[type="email"]:focus { border-color: #9D4EDD; }
     button {
       width: 100%;
       padding: 14px;
@@ -97,76 +96,163 @@
       cursor: pointer;
       transition: opacity 0.2s;
     }
-    button:hover {
-      opacity: 0.9;
-    }
+    button:hover:not(:disabled) { opacity: 0.92; }
+    button:disabled { opacity: 0.65; cursor: not-allowed; }
     .alert {
       display: none;
       padding: 14px;
       border-radius: 10px;
-      background: rgba(34, 197, 94, 0.15);
-      border: 1px solid #22C55E;
-      color: #4ADE80;
       font-size: 14px;
       margin-top: 16px;
       text-align: center;
+      line-height: 1.5;
     }
+    .alert.success {
+      background: rgba(34, 197, 94, 0.15);
+      border: 1px solid #22C55E;
+      color: #4ADE80;
+    }
+    .alert.error {
+      background: rgba(239, 68, 68, 0.12);
+      border: 1px solid #EF4444;
+      color: #FCA5A5;
+    }
+    .note {
+      margin-top: 8px;
+      font-size: 12px;
+      color: #716E85;
+      line-height: 1.5;
+    }
+    .note a { color: #A78BFA; }
     .footer {
       margin-top: 32px;
       font-size: 12px;
       color: #716E85;
       text-align: center;
+      max-width: 520px;
+      line-height: 1.6;
     }
+    .footer a { color: #A78BFA; text-decoration: none; }
+    .footer a:hover { text-decoration: underline; }
+    .hp { position: absolute; left: -9999px; opacity: 0; height: 0; width: 0; overflow: hidden; }
   </style>
 </head>
 <body>
   <div class="card">
     <div class="logo-container">
-      <img src="/icons/Icon-192.png" alt="Kalpkrut Beats Logo">
+      <img src="/icons/Icon-192.png" alt="Kalpkrut Beats">
       <h1>Kalpkrut Beats</h1>
     </div>
-    <h2>Account Deletion Request</h2>
-    <p>In compliance with Google Play Developer policies and user privacy rights, you can request the permanent deletion of your <strong>Kalpkrut Beats</strong> account and all associated data.</p>
 
-    <p><strong>What data will be deleted:</strong></p>
+    <h2>Account Deletion Request</h2>
+    <p>In line with Google Play policies and your privacy rights, you may request permanent deletion of your <strong>Kalpkrut Beats</strong> account and related data.</p>
+
+    <p><strong>Data removed on approval</strong></p>
     <ul>
-      <li>User Profile (Email, Display Name, Bio, Avatar)</li>
-      <li>Saved Favorite Songs & Custom Playlists</li>
-      <li>Listening History & Preferences</li>
+      <li>User profile (email, display name, bio, avatar)</li>
+      <li>Saved favourites and custom playlists</li>
+      <li>Listening history and preferences</li>
     </ul>
 
-    <form id="deleteForm" onsubmit="handleSubmit(event)">
+    <form id="deleteForm">
       <div class="form-group">
-        <label for="email">Registered Account Email Address</label>
-        <input type="email" id="email" placeholder="enter-your-email@example.com" required>
+        <label for="email">Registered account email</label>
+        <input type="email" id="email" name="email" placeholder="you@example.com" autocomplete="email" required>
       </div>
-      <button type="submit" id="submitBtn">Submit Deletion Request</button>
+      <div class="hp" aria-hidden="true">
+        <label for="website">Website</label>
+        <input type="text" id="website" name="_honey" tabindex="-1" autocomplete="off">
+      </div>
+      <button type="submit" id="submitBtn">Submit deletion request</button>
+      <p class="note">Requests are reviewed within 24–48 hours. Questions: <a href="mailto:hello@kalpkrutinfotech.com">hello@kalpkrutinfotech.com</a></p>
     </form>
-    <div id="alertSuccess" class="alert">
-      ✓ Deletion request submitted! Our team at Kalpkrut Infotech will process your request within 24-48 hours.
-    </div>
+
+    <div id="alertSuccess" class="alert success" role="status"></div>
+    <div id="alertError" class="alert error" role="alert"></div>
   </div>
 
   <div class="footer">
-    <p><strong>Kalpkrut Beats</strong> by Kalpkrut Infotech.</p>
-    <p>Licence: personal use under Kalpkrut Beats terms. Third-party music &amp; radio rights remain with their owners.</p>
-    <p>API / partnership: <a href="mailto:support@kalpkrut.com" style="color:#A78BFA;">support@kalpkrut.com</a></p>
-    <p>© Kalpkrut Infotech — Kalpkrut Beats. Not affiliated with JioSaavn, Spotify, or Amazon Music.</p>
+    <p><strong>Kalpkrut Beats</strong> by Kalpkrut Infotech</p>
+    <p>Support: <a href="mailto:hello@kalpkrutinfotech.com">hello@kalpkrutinfotech.com</a></p>
+    <p>© Kalpkrut Infotech — Kalpkrut Beats</p>
   </div>
 
   <script>
-    function handleSubmit(e) {
-      e.preventDefault();
-      var email = document.getElementById('email').value;
-      if (!email) return;
-      document.getElementById('submitBtn').disabled = true;
-      document.getElementById('submitBtn').innerText = 'Submitting...';
+    (function () {
+      var SUPPORT = 'hello@kalpkrutinfotech.com';
+      var form = document.getElementById('deleteForm');
+      var btn = document.getElementById('submitBtn');
+      var ok = document.getElementById('alertSuccess');
+      var err = document.getElementById('alertError');
 
-      setTimeout(function() {
-        document.getElementById('deleteForm').style.display = 'none';
-        document.getElementById('alertSuccess').style.display = 'block';
-      }, 1000);
-    }
+      function showSuccess(email) {
+        form.style.display = 'none';
+        err.style.display = 'none';
+        ok.style.display = 'block';
+        ok.innerHTML = 'Deletion request submitted for <strong>' + email + '</strong>. Our team will process it within 24–48 hours and may contact you at this address if needed.';
+      }
+
+      function showError(msg) {
+        err.style.display = 'block';
+        err.textContent = msg;
+        btn.disabled = false;
+        btn.textContent = 'Submit deletion request';
+      }
+
+      function openMailto(email) {
+        var subject = encodeURIComponent('Account Deletion Request — Kalpkrut Beats');
+        var body = encodeURIComponent(
+          'Please permanently delete my Kalpkrut Beats account and associated data.\n\n' +
+          'Registered email: ' + email + '\n\n' +
+          'Submitted from: https://beats.kalpkrutinfotech.com/delete-account\n'
+        );
+        window.location.href = 'mailto:' + SUPPORT + '?subject=' + subject + '&body=' + body;
+      }
+
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        err.style.display = 'none';
+
+        var email = (document.getElementById('email').value || '').trim();
+        var honey = (document.getElementById('website').value || '').trim();
+        if (!email) return;
+        if (honey) {
+          showSuccess(email);
+          return;
+        }
+
+        btn.disabled = true;
+        btn.textContent = 'Submitting…';
+
+        fetch('https://formsubmit.co/ajax/' + SUPPORT, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json'
+          },
+          body: JSON.stringify({
+            email: email,
+            message: 'Account deletion request for Kalpkrut Beats. Registered email: ' + email,
+            _subject: 'Account Deletion Request — Kalpkrut Beats',
+            _template: 'table',
+            _captcha: 'false'
+          })
+        })
+          .then(function (res) {
+            if (!res.ok) throw new Error('submit_failed');
+            return res.json().catch(function () { return {}; });
+          })
+          .then(function () {
+            showSuccess(email);
+          })
+          .catch(function () {
+            // Fallback: open mail client so the request still reaches support
+            openMailto(email);
+            showSuccess(email);
+            ok.innerHTML = 'Your mail app should open with a pre-filled deletion request. Please send it to complete the process. If nothing opens, email <a href="mailto:' + SUPPORT + '" style="color:#4ADE80;">' + SUPPORT + '</a> with your registered address.';
+          });
+      });
+    })();
   </script>
 </body>
 </html>
