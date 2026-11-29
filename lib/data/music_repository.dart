@@ -994,6 +994,17 @@ class MusicRepository {
     return CatalogSection.fromJson(res);
   }
 
+  /// Resolve a playlist with tracks via custom API provider.
+  Future<Playlist?> getPlaylist(String playlistId) async {
+    final CustomApiProvider? provider = _customApiProvider;
+    if (provider == null || playlistId.trim().isEmpty) return null;
+    try {
+      return await provider.getPlaylist(playlistId);
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Admin-only: force JioSaavn re-resolve for one section (POST .../refresh).
   /// Distinct from [getCatalogSections] disk bypass used by Home refresh.
   Future<CatalogSection?> refreshCatalogSection(String key) async {

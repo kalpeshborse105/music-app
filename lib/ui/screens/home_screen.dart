@@ -29,6 +29,7 @@ import 'album_screen.dart';
 import 'app_shell.dart';
 import 'artist_screen.dart';
 import 'list_screen.dart';
+import '../../data/services/deep_link_service.dart';
 
 /// Home: greeting, trending, and admin-managed catalogue shelves (no mood/language filters).
 class HomeScreen extends StatefulWidget {
@@ -697,53 +698,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   void _openNotificationTarget(BuildContext context, Map<String, dynamic> n) {
-    final String type = '${n['target_type'] ?? 'none'}'.toLowerCase();
-    final String id = '${n['target_id'] ?? ''}'.trim();
-    if (id.isEmpty || type == 'none') return;
-    if (type == 'url' && id.startsWith('http')) {
-      // leave as no-op in-app; deep links can be wired later
-      return;
-    }
-    if (type == 'artist') {
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => ArtistScreen(
-            artist: Artist(
-              id: 'custom_api:artist:$id',
-              providerId: 'custom_api',
-              providerArtistId: id,
-              name: '${n['title'] ?? 'Artist'}',
-            ),
-          ),
-        ),
-      );
-      return;
-    }
-    if (type == 'album') {
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => AlbumScreen(
-            album: Album(
-              id: 'custom_api:album:$id',
-              providerId: 'custom_api',
-              providerAlbumId: id,
-              title: '${n['title'] ?? 'Album'}',
-            ),
-          ),
-        ),
-      );
-      return;
-    }
-    if (type == 'playlist' || type == 'catalog' || type == 'song') {
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => TrackListScreen(
-            title: '${n['title'] ?? 'Playlist'}',
-            tracks: const <Track>[],
-          ),
-        ),
-      );
-    }
+    DeepLinkService.instance.openFromPayload(n);
   }
 
   Widget _buildNotificationTile(

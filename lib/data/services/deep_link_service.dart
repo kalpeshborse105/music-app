@@ -4,13 +4,18 @@ import 'package:app_links/app_links.dart';
 import 'package:flutter/material.dart';
 
 import '../../app/app.dart';
+import '../../core/utils/app_messenger.dart';
 import '../../core/utils/logger.dart';
 import '../../domain/models/album.dart';
 import '../../domain/models/artist.dart';
+import '../../domain/models/catalog_section.dart';
+import '../../domain/models/playlist.dart';
 import '../../domain/models/track.dart';
 import '../../ui/screens/album_screen.dart';
+import '../../ui/screens/app_shell.dart';
 import '../../ui/screens/artist_screen.dart';
 import '../../ui/screens/list_screen.dart';
+import '../../ui/screens/player_screen.dart';
 import '../../ui/services/track_actions.dart';
 import '../music_repository.dart';
 import 'fcm_service.dart';
@@ -126,7 +131,12 @@ class DeepLinkService {
   }
 
   Future<void> openTyped(String type, String id, {String title = ''}) async {
-    final String clean = id.contains(':') ? id.split(':').last : id;
+    String clean = id.trim();
+    if (!clean.startsWith('http://') && !clean.startsWith('https://')) {
+      if (clean.contains(':')) {
+        clean = clean.split(':').last;
+      }
+    }
     final String kind = type.toLowerCase();
     final String dedupeKey = '$kind:$clean';
     if (_lastHandled == dedupeKey) return;
@@ -151,14 +161,19 @@ class DeepLinkService {
         await _openSong(ctx, clean, title: title);
         return;
       }
+      if (kind == 'radio') {
+        AppShell.selectTab(ctx, 2);
+        return;
+      }
       if (kind == 'album') {
+        final String albumId = clean.replaceFirst('custom_api:album:', '');
         nav.push(
           MaterialPageRoute<void>(
             builder: (_) => AlbumScreen(
               album: Album(
-                id: 'custom_api:album:$clean',
+                id: 'custom_api:album:$albumId',
                 providerId: 'custom_api',
-                providerAlbumId: clean,
+                providerAlbumId: albumId,
                 title: title.isNotEmpty ? title : 'Album',
               ),
             ),
@@ -167,13 +182,14 @@ class DeepLinkService {
         return;
       }
       if (kind == 'artist') {
+        final String artistId = clean.replaceFirst('custom_api:artist:', '');
         nav.push(
           MaterialPageRoute<void>(
             builder: (_) => ArtistScreen(
               artist: Artist(
-                id: 'custom_api:artist:$clean',
+                id: 'custom_api:artist:$artistId',
                 providerId: 'custom_api',
-                providerArtistId: clean,
+                providerArtistId: artistId,
                 name: title.isNotEmpty ? title : 'Artist',
               ),
             ),
@@ -182,11 +198,8 @@ class DeepLinkService {
         return;
       }
       if (kind == 'playlist' || kind == 'catalog') {
-        await _openSong(
-          ctx,
-          clean,
-          title: title.isNotEmpty ? title : 'Playlist',
-        );
+        await _openPlaylist(ctx, clean, title: title);
+        return;
       }
     } catch (e) {
       Logger.warn('deep link open failed', error: e);
@@ -201,26 +214,96 @@ class DeepLinkService {
     final MusicRepository? repo = _repo;
     Track? track;
     if (repo != null) {
-      // Prefer direct track API (reliable for share ids).
+      // 1. Try resolveTrack first (supports full JioSaavn URL, token, or song ID).
       try {
-        track = await repo.getTrackByProviderId(id);
+        track = await repo.resolveTrack(id);
       } catch (_) {}
+      // 2. Direct provider lookup fallback.
       if (track == null) {
         try {
-          track = await repo.resolveTrack(id);
+          track = await repo.getTrackByProviderId(id);
         } catch (_) {}
       }
     }
     if (!context.mounted) return;
     if (track != null) {
       await TrackActions.play(context, track);
+      KalpkrutBeatsApp.navigatorKey.currentState?.push(
+        PageRouteBuilder<void>(
+          pageBuilder: (_, Animation<double> a, Animation<double> sa) => const PlayerScreen(),
+          transitionsBuilder: (_, Animation<double> a, Animation<double> sa, Widget child) {
+            return FadeTransition(
+              opacity: a,
+              child: SlideTransition(
+                position: Tween<Offset>(
+                  begin: const Offset(0, 0.08),
+                  end: Offset.zero,
+                ).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)),
+                child: child,
+              ),
+            );
+          },
+        ),
+      );
       return;
     }
+    if (title.isNotEmpty) {
+      AppMessenger.show('Playing $title...');
+    }
+  }
+
+  Future<void> _openPlaylist(
+    BuildContext context,
+    String id, {
+    String title = '',
+  }) async {
+    final MusicRepository? repo = _repo;
+    List<Track> tracks = <Track>[];
+    String resolvedTitle = title.isNotEmpty ? title : 'Playlist';
+
+    if (repo != null) {
+      // 1. Check if it matches a catalog section in Supabase
+      try {
+        final CatalogSection? sec = await repo.getCatalogSectionDetail(id);
+        if (sec != null) {
+          if (sec.displayTitle.isNotEmpty) resolvedTitle = sec.displayTitle;
+          tracks = sec.items;
+        }
+      } catch (_) {}
+
+      // 2. Try fetching as playlist
+      if (tracks.isEmpty) {
+        try {
+          final Playlist? pl = await repo.getPlaylist(id);
+          if (pl != null) {
+            if (pl.title.isNotEmpty) resolvedTitle = pl.title;
+            tracks = pl.tracks;
+          }
+        } catch (_) {}
+      }
+
+      // 3. Fallback: single track in case target_type was misclassified as playlist
+      if (tracks.isEmpty) {
+        try {
+          final Track? single = await repo.resolveTrack(id);
+          if (single != null) {
+            if (!context.mounted) return;
+            await TrackActions.play(context, single);
+            KalpkrutBeatsApp.navigatorKey.currentState?.push(
+              MaterialPageRoute<void>(builder: (_) => const PlayerScreen()),
+            );
+            return;
+          }
+        } catch (_) {}
+      }
+    }
+
+    if (!context.mounted) return;
     KalpkrutBeatsApp.navigatorKey.currentState?.push(
       MaterialPageRoute<void>(
         builder: (_) => TrackListScreen(
-          title: title.isNotEmpty ? title : 'Song',
-          tracks: const <Track>[],
+          title: resolvedTitle,
+          tracks: tracks,
         ),
       ),
     );

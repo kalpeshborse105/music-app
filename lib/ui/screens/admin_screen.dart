@@ -167,11 +167,13 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
       final List<dynamic> results = await Future.wait<dynamic>(<Future<dynamic>>[
         repo.fetchNotifications(limit: 100),
         repo.fetchFcmTokens(),
+        SupabaseService().fetchAdminUsers(),
       ]);
       if (!mounted) return;
       setState(() {
         _adminNotifications = results[0] as List<Map<String, dynamic>>;
         _fcmTokenCount = (results[1] as List<Map<String, dynamic>>).length;
+        _users = results[2] as List<Map<String, dynamic>>;
         _isLoadingNotifications = false;
       });
     } catch (_) {
@@ -880,6 +882,13 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
     String userQuery = '';
     // Always default ON — same as previous Broadcast FCM behavior (create + edit).
     bool sendFcm = true;
+
+    if (_users.isEmpty) {
+      try {
+        _users = await SupabaseService().fetchAdminUsers();
+      } catch (_) {}
+      if (!mounted) return;
+    }
 
     final bool? ok = await showDialog<bool>(
       context: context,
