@@ -211,6 +211,7 @@ class EchoAudioHandler extends BaseAudioHandler with SeekHandler {
 
   RepeatMode cycleRepeat() {
     final RepeatMode mode = queueModel.cycleRepeat();
+    unawaited(_syncPlayerLoopMode());
     _broadcastState();
     _schedulePersist();
     return mode;
@@ -218,8 +219,20 @@ class EchoAudioHandler extends BaseAudioHandler with SeekHandler {
 
   void setRepeatModeCompat(RepeatMode mode) {
     queueModel.repeat = mode;
+    unawaited(_syncPlayerLoopMode());
     _broadcastState();
     _schedulePersist();
+  }
+
+  /// Keep just_audio loop in sync so Repeat One truly replays the same song.
+  Future<void> _syncPlayerLoopMode() async {
+    try {
+      await _player.setLoopMode(
+        queueModel.repeat == RepeatMode.one ? LoopMode.one : LoopMode.off,
+      );
+    } catch (e) {
+      Logger.warn('setLoopMode failed', error: e);
+    }
   }
 
   /// Preload/refresh the current stream (e.g. after a quality change).
@@ -327,6 +340,9 @@ class EchoAudioHandler extends BaseAudioHandler with SeekHandler {
         initialPosition: startAt,
         preload: true,
       );
+      if (generation != _loadGeneration) return;
+      // setAudioSource resets loop mode — re-apply Repeat One if active.
+      await _syncPlayerLoopMode();
       if (generation != _loadGeneration) return;
 
       // Clear loading BEFORE play — on web await play() may never complete while
@@ -487,6 +503,7 @@ class EchoAudioHandler extends BaseAudioHandler with SeekHandler {
         queueModel.repeat = RepeatMode.all;
         break;
     }
+    await _syncPlayerLoopMode();
     _broadcastState();
   }
 

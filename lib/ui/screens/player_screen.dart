@@ -562,9 +562,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
                           pc.snapshot.position + const Duration(seconds: 10),
                         ),
                       ),
-                      // Repeat
+                      // Repeat: Off → All → One (same song loops)
                       IconButton(
-                        tooltip: 'Repeat',
+                        tooltip: pc.queue.repeat == pq.RepeatMode.one
+                            ? 'Repeat one'
+                            : (pc.queue.repeat == pq.RepeatMode.all
+                                ? 'Repeat all'
+                                : 'Repeat off'),
                         iconSize: 22,
                         color: pc.queue.repeat == pq.RepeatMode.off
                             ? AppColors.textSecondaryDark
@@ -574,7 +578,21 @@ class _PlayerScreenState extends State<PlayerScreen> {
                               ? Icons.repeat_one_rounded
                               : Icons.repeat_rounded,
                         ),
-                        onPressed: pc.cycleRepeat,
+                        onPressed: () {
+                          final pq.RepeatMode mode = pc.cycleRepeat();
+                          final String label = mode == pq.RepeatMode.one
+                              ? 'Repeat one — this song loops'
+                              : (mode == pq.RepeatMode.all
+                                  ? 'Repeat all'
+                                  : 'Repeat off');
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(label),
+                              duration: const Duration(milliseconds: 1200),
+                              behavior: SnackBarBehavior.floating,
+                            ),
+                          );
+                        },
                       ),
                     ],
                   ),

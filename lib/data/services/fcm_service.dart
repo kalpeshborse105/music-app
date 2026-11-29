@@ -4,6 +4,7 @@ import 'dart:io' show Platform;
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:http/http.dart' as http;
 import 'package:permission_handler/permission_handler.dart';
@@ -176,6 +177,29 @@ class FcmService {
         '';
     Logger.info('FCM foreground: $title - $body');
     if (title.isEmpty && body.isEmpty) return;
+    final String imageUrl =
+        message.notification?.android?.imageUrl ??
+        message.data['image_url']?.toString() ??
+        message.data['image']?.toString() ??
+        '';
+    BigPictureStyleInformation? bigPicture;
+    ByteArrayAndroidBitmap? coverBitmap;
+    if (imageUrl.startsWith('http')) {
+      try {
+        final http.Response img = await http
+            .get(Uri.parse(imageUrl))
+            .timeout(const Duration(seconds: 8));
+        if (img.statusCode == 200 && img.bodyBytes.isNotEmpty) {
+          coverBitmap = ByteArrayAndroidBitmap(img.bodyBytes);
+          bigPicture = BigPictureStyleInformation(
+            coverBitmap,
+            largeIcon: coverBitmap,
+            contentTitle: title,
+            summaryText: body,
+          );
+        }
+      } catch (_) {}
+    }
     final AndroidNotificationDetails android = AndroidNotificationDetails(
       _kPushChannelId,
       _kPushChannelName,
@@ -183,6 +207,9 @@ class FcmService {
       importance: Importance.high,
       priority: Priority.high,
       icon: '@drawable/ic_stat_notification',
+      color: const Color(0xFF6C5CE7),
+      styleInformation: bigPicture,
+      largeIcon: coverBitmap,
     );
     await _local.show(
       message.messageId.hashCode,

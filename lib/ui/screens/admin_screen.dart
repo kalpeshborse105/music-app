@@ -710,7 +710,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
             FilledButton.icon(
               onPressed: _showCreateNotificationDialog,
               icon: const Icon(Icons.campaign_rounded, size: 18),
-              label: const Text('Send'),
+              label: const Text('New'),
             ),
           ],
         ),
@@ -830,6 +830,11 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                       ),
                     ),
                     IconButton(
+                      tooltip: 'Send push now',
+                      icon: const Icon(Icons.send_rounded, size: 20),
+                      onPressed: () => _sendSavedNotificationPush(n),
+                    ),
+                    IconButton(
                       tooltip: 'Edit',
                       icon: const Icon(Icons.edit_rounded, size: 20),
                       onPressed: () => _showCreateNotificationDialog(existing: n),
@@ -851,6 +856,39 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
           }),
       ],
     );
+  }
+
+  Future<void> _sendSavedNotificationPush(Map<String, dynamic> n) async {
+    try {
+      final MusicRepository repo = context.read<MusicRepository>();
+      final Map<String, dynamic> result = await repo.updateNotification(
+        '${n['id']}',
+        <String, dynamic>{
+          'title': n['title'],
+          'body': n['body'],
+          'target_type': n['target_type'],
+          'target_id': n['target_id'],
+          'image_url': n['image_url'],
+          'audience': n['audience'] ?? 'all',
+          'target_user_ids': n['target_user_ids'] ?? <dynamic>[],
+          'send_fcm': true,
+        },
+      );
+      _loadAdminNotifications();
+      if (!mounted) return;
+      final dynamic fcm = result['fcm'];
+      final String hint = fcm is Map
+          ? 'FCM ${fcm['sent'] ?? 0}/${fcm['recipients'] ?? 0} (${fcm['mode']})'
+          : 'Push queued';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Push sent · $hint')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Send failed: $e')),
+      );
+    }
   }
 
   Future<void> _showCreateNotificationDialog({Map<String, dynamic>? existing}) async {
@@ -880,8 +918,9 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
         '$id',
     };
     String userQuery = '';
-    // Always default ON — same as previous Broadcast FCM behavior (create + edit).
-    bool sendFcm = true;
+    bool fetchingCover = false;
+    // Save first; explicit Send triggers FCM (avoids accidental instant blast).
+    String? dialogAction; // save | send
 
     if (_users.isEmpty) {
       try {
@@ -903,8 +942,44 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
               return name.contains(q) || email.contains(q);
             }).toList();
 
+            Future<void> fetchCoverFromTarget() async {
+              final String raw = targetCtrl.text.trim();
+              if (raw.isEmpty) return;
+              setLocal(() => fetchingCover = true);
+              try {
+                final MusicRepository repo = this.context.read<MusicRepository>();
+                final Track? track = await repo.resolveTrack(raw);
+                if (track != null) {
+                  setLocal(() {
+                    if (titleCtrl.text.trim().isEmpty && track.title.isNotEmpty) {
+                      titleCtrl.text = track.title;
+                    }
+                    if (bodyCtrl.text.trim().isEmpty && track.artistNames.isNotEmpty) {
+                      bodyCtrl.text = track.artistNames;
+                    }
+                    if ((track.artworkUrl ?? '').isNotEmpty) {
+                      imageCtrl.text = track.artworkUrl!;
+                    }
+                    targetType = 'song';
+                    // Prefer stable provider id for deep-link open.
+                    if (track.providerTrackId.isNotEmpty &&
+                        !raw.toLowerCase().contains('jiosaavn') &&
+                        !raw.toLowerCase().contains('saavn')) {
+                      // keep pasted URL when it is a full share link
+                    } else if (track.providerTrackId.isNotEmpty &&
+                        !raw.startsWith('http')) {
+                      targetCtrl.text = track.providerTrackId;
+                    }
+                  });
+                }
+              } catch (_) {
+              } finally {
+                setLocal(() => fetchingCover = false);
+              }
+            }
+
             return AlertDialog(
-              title: Text(isEdit ? 'Edit notification' : 'Send notification'),
+              title: Text(isEdit ? 'Edit notification' : 'New notification'),
               content: SizedBox(
                 width: 420,
                 child: SingleChildScrollView(
@@ -940,17 +1015,46 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                       TextField(
                         controller: targetCtrl,
                         decoration: const InputDecoration(
-                          labelText: 'Target ID / URL',
-                          hintText: 'song id, album id, playlist id…',
+                          labelText: 'Song / JioSaavn / catalogue URL or ID',
+                          hintText: 'Paste JioSaavn song URL or track id',
+                        ),
+                      ),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          onPressed: fetchingCover ? null : fetchCoverFromTarget,
+                          icon: fetchingCover
+                              ? const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                )
+                              : const Icon(Icons.image_search_rounded, size: 18),
+                          label: Text(
+                            fetchingCover ? 'Fetching cover…' : 'Fetch cover from URL',
+                          ),
                         ),
                       ),
                       TextField(
                         controller: imageCtrl,
                         decoration: const InputDecoration(
-                          labelText: 'Preview image URL (optional)',
-                          hintText: 'Cover art for rich notification',
+                          labelText: 'Preview cover URL',
+                          hintText: 'Auto-filled from song / JioSaavn URL',
                         ),
                       ),
+                      if (imageCtrl.text.trim().startsWith('http')) ...<Widget>[
+                        const SizedBox(height: 8),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: Image.network(
+                            imageCtrl.text.trim(),
+                            height: 72,
+                            width: 72,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 12),
                       Text(
                         'Audience',
@@ -1057,15 +1161,9 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                                 ),
                         ),
                       ],
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Also send OS push (FCM)'),
-                        subtitle: Text(
-                          '$_fcmTokenCount registered devices',
-                          style: TextStyle(fontSize: 11, color: context.textMuted),
-                        ),
-                        value: sendFcm,
-                        onChanged: (bool v) => setLocal(() => sendFcm = v),
+                      Text(
+                        '$_fcmTokenCount devices registered · Save first, then Send push',
+                        style: TextStyle(fontSize: 11, color: context.textMuted),
                       ),
                     ],
                   ),
@@ -1076,7 +1174,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                   onPressed: () => Navigator.pop(ctx, false),
                   child: const Text('Cancel'),
                 ),
-                FilledButton(
+                OutlinedButton(
                   onPressed: () {
                     if (audience == 'selected' && selectedUserIds.isEmpty) {
                       ScaffoldMessenger.of(context).showSnackBar(
@@ -1084,9 +1182,24 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                       );
                       return;
                     }
+                    dialogAction = 'save';
                     Navigator.pop(ctx, true);
                   },
-                  child: Text(isEdit ? 'Save' : 'Broadcast'),
+                  child: const Text('Save'),
+                ),
+                FilledButton.icon(
+                  onPressed: () {
+                    if (audience == 'selected' && selectedUserIds.isEmpty) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Select at least one user')),
+                      );
+                      return;
+                    }
+                    dialogAction = 'send';
+                    Navigator.pop(ctx, true);
+                  },
+                  icon: const Icon(Icons.send_rounded, size: 18),
+                  label: const Text('Save & Send'),
                 ),
               ],
             );
@@ -1095,14 +1208,30 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
       },
     );
     if (ok != true || !mounted) return;
+    final bool sendFcm = dialogAction == 'send';
     try {
       final MusicRepository repo = context.read<MusicRepository>();
+      // Auto-fetch cover if admin pasted a song URL but left image empty.
+      String imageUrl = imageCtrl.text.trim();
+      String targetId = targetCtrl.text.trim();
+      String title = titleCtrl.text.trim();
+      String body = bodyCtrl.text.trim();
+      if (imageUrl.isEmpty && targetId.isNotEmpty && targetType == 'song') {
+        try {
+          final Track? track = await repo.resolveTrack(targetId);
+          if (track != null) {
+            imageUrl = (track.artworkUrl ?? '').trim();
+            if (title.isEmpty) title = track.title;
+            if (body.isEmpty) body = track.artistNames;
+          }
+        } catch (_) {}
+      }
       final Map<String, dynamic> payload = <String, dynamic>{
-        'title': titleCtrl.text.trim(),
-        'body': bodyCtrl.text.trim(),
+        'title': title,
+        'body': body,
         'target_type': targetType,
-        'target_id': targetCtrl.text.trim(),
-        'image_url': imageCtrl.text.trim(),
+        'target_id': targetId,
+        'image_url': imageUrl,
         'audience': audience,
         'target_user_ids': selectedUserIds.toList(),
         'send_fcm': sendFcm,
@@ -1115,13 +1244,13 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
       final dynamic fcm = result['fcm'];
       final String fcmHint = fcm is Map
           ? ' · FCM ${fcm['sent'] ?? 0}/${fcm['recipients'] ?? 0} (${fcm['mode']})'
-          : (sendFcm ? ' · FCM pending' : '');
+          : (sendFcm ? ' · FCM pending' : ' · saved (not sent)');
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            isEdit
-                ? 'Notification updated$fcmHint'
-                : 'Notification sent$fcmHint',
+            sendFcm
+                ? 'Notification saved & push sent$fcmHint'
+                : 'Notification saved$fcmHint',
           ),
         ),
       );
