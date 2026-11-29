@@ -1,8 +1,12 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../core/share/share_links.dart';
 
 import '../../core/utils/formatters.dart';
 import '../../data/music_repository.dart';
@@ -464,6 +468,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ),
           Row(
             children: <Widget>[
+              if (kIsWeb)
+                IconButton(
+                  icon: const Icon(Icons.shop_rounded, size: 22),
+                  tooltip: 'Get app on Google Play',
+                  onPressed: () {
+                    launchUrl(
+                      Uri.parse(ShareLinks.playStoreUrl),
+                      mode: LaunchMode.externalApplication,
+                    );
+                  },
+                ),
               IconButton(
                 icon: const Icon(Icons.search_rounded, size: 22),
                 tooltip: 'Search',
