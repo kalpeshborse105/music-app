@@ -12,7 +12,10 @@ Allow: /signup
 Allow: /delete-account
 Disallow: /reset-password
 
-# Explicitly allow Google AdMob crawler
+# Explicitly allow Google AdMob / ads.txt crawlers
+User-agent: Google-adstxt
+Allow: /
+
 User-agent: Mediapartners-Google
 Allow: /
 
