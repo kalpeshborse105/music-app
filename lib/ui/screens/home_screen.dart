@@ -470,7 +470,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             children: <Widget>[
               if (kIsWeb)
                 Padding(
-                  padding: const EdgeInsets.only(right: 4),
+                  padding: const EdgeInsets.only(right: 6),
                   child: Tooltip(
                     message: 'Get it on Google Play',
                     child: InkWell(
@@ -483,10 +483,25 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       borderRadius: BorderRadius.circular(6),
                       child: Image.asset(
                         'assets/badges/google_play_badge.png',
-                        height: 40,
+                        height: 48,
                         fit: BoxFit.contain,
                         filterQuality: FilterQuality.high,
                         semanticLabel: 'Get it on Google Play',
+                        errorBuilder: (_, __, ___) => TextButton.icon(
+                          onPressed: () {
+                            launchUrl(
+                              Uri.parse(ShareLinks.playStoreUrl),
+                              mode: LaunchMode.externalApplication,
+                            );
+                          },
+                          icon: const Icon(Icons.shop_rounded, size: 18),
+                          label: const Text('Get it on Google Play'),
+                          style: TextButton.styleFrom(
+                            foregroundColor: AppColors.secondary,
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                        ),
                       ),
                     ),
                   ),
