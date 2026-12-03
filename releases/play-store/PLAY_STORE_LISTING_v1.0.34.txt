@@ -1,0 +1,72 @@
+﻿Kalpkrut Beats — Google Play listing copy (v1.0.34+35)
+=====================================================
+
+APP NAME (max 30 chars)
+-----------------------
+Kalpkrut Beats: Music
+
+(Alt if available) Kalpkrut Beats Music
+
+
+SHORT DESCRIPTION (max 80 chars) — PASTE THIS
+---------------------------------------------
+Stream Hindi, Bollywood & Punjabi songs, playlists & live radio — unlimited.
+
+(Character count: 78 / 80)
+
+Alt short (same length band):
+Listen unlimited Hindi songs, Bollywood hits, Punjabi music & live radio.
+
+
+FULL DESCRIPTION — PASTE THIS
+-----------------------------
+Kalpkrut Beats – Listen Unlimited Music | Hindi, Bollywood, Punjabi & Live Radio
+
+Stream unlimited Indian music in one app. Enjoy Hindi songs, Bollywood hits, Punjabi tracks, Marathi, Bhojpuri, Haryanvi, Gujarati, Tamil, Telugu, Bengali and more — plus curated playlists, new releases, trending charts and live radio.
+
+Why Kalpkrut Beats
+• Listen unlimited music with smooth, ad-light streaming on Android
+• Hindi songs, Bollywood songs & Punjabi songs in one place
+• Regional Indian music — Marathi, Bhojpuri, Haryanvi, Gujarati, Tamil, Telugu, Bengali & more
+• New releases, trending today, top charts and fresh drops
+• Curated playlists for mood, party, romance, bhakti & festivals
+• Live radio — Mirchi-style, private FM, Akashvani & regional stations
+• Background playback with Android media / notification controls
+• Library, liked songs, downloads & offline-friendly listening
+• Clean modern Home feed — discover, stream and enjoy faster
+
+Music you search for
+Indian music app • Hindi songs online • Bollywood songs streaming • Punjabi songs • free online music India • music player India • live radio India • listen unlimited music • new Hindi songs • regional music India
+
+Built for everyday listening
+Kalpkrut Beats keeps playback simple: easy player controls, repeat & queue, sleep timer, share, and a dark modern UI made for comfortable long sessions.
+
+Made in India by Kalpkrut Infotech.
+Download Kalpkrut Beats and start listening unlimited music today.
+
+Support: use the support contact listed on Google Play.
+
+
+WHAT'S NEW — v1.0.34 (Release notes / What's new)
+-------------------------------------------------
+What's new in Kalpkrut Beats
+• Faster song alerts with richer push covers
+• Clearer app notification logo on Android
+• Repeat One fixed — loop the same song reliably
+• Smoother Home refresh with latest new releases
+• Better deep links — tap a song alert and play instantly
+• Stability improvements for playlists, radio and daily listening
+
+Enjoy listen unlimited Hindi, Punjabi, Bollywood songs & live radio.
+
+
+KEYWORDS / SEARCH PHRASES (ASO planning — not a Play field)
+-------------------------------------------------------------
+kalpkrut beats, listen unlimited music, hindi songs, bollywood songs, punjabi songs, indian music app, music streaming india, live radio india, new releases hindi, top charts india, bhojpuri songs, marathi songs, free music app india, hindi songs online, bollywood music
+
+
+FEATURE GRAPHIC
+---------------
+Required size: 1024 x 500 px (JPEG/PNG, no alpha)
+Phone screenshots: 2–8 images, prefer 1080 x 1920 (9:16)
+Path: releases/play-store/01_…_08_*.png
