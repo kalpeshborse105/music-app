@@ -39,7 +39,7 @@ class AdMobService {
   static const String _testInterstitialId =
       'ca-app-pub-3940256099942544/1033173712';
 
-  static const Duration _interstitialCooldown = Duration(minutes: 4);
+  static const Duration _interstitialCooldown = Duration(minutes: 8);
 
   InterstitialAd? _interstitialAd;
   bool _isInterstitialLoading = false;
@@ -70,6 +70,12 @@ class AdMobService {
     _initializing = true;
     try {
       await _gatherConsentIfNeeded();
+      final bool canRequestAds =
+          await ConsentInformation.instance.canRequestAds();
+      if (!canRequestAds) {
+        Logger.warn('AdMob init deferred: consent does not allow ad requests yet');
+        return;
+      }
       final InitializationStatus status = await MobileAds.instance.initialize();
       _initialized = true;
       Logger.info(

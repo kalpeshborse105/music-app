@@ -439,8 +439,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         ),
                         const SizedBox(height: 8),
                         Text(
-                          'Kalpkrut Beats streams authorized Creative Commons audio, public-domain '
-                          'recordings, and local device media. Developed by Kalpkrut Infotech.',
+                          'Kalpkrut Beats is a music streaming app by Kalpkrut Infotech. '
+                          'It may show Google AdMob ads (for example banners and interstitial ads) '
+                          'to support free listening. Catalogue metadata and streams may come from '
+                          'third-party music and radio sources; rights remain with their owners. '
+                          'Local device media may also be played. Not affiliated with other commercial '
+                          'music brands.',
                           style: TextStyle(
                             fontSize: 12,
                             color: context.textSecondary,

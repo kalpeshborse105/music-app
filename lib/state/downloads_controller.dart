@@ -81,7 +81,8 @@ class DownloadsController extends ChangeNotifier {
   }
 
   /// Whether [track]'s provider permits downloading or offline caching.
-  bool canDownload(Track track) => track.isDownloadable || track.isStreamable;
+  /// Streamable-only catalogue tracks are not treated as downloadable.
+  bool canDownload(Track track) => track.isDownloadable;
 
   Future<void> download(Track track) async {
     if (!canDownload(track)) {

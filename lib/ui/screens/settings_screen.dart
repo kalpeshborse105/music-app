@@ -131,9 +131,10 @@ class SettingsScreen extends StatelessWidget {
             Padding(
               padding: AppSpacing.screen,
               child: Text(
-                'Kalpkrut Beats streams authorized Creative Commons audio, '
-                'public-domain recordings, and local device media. '
-                'Privacy-first architecture.',
+                'Kalpkrut Beats by Kalpkrut Infotech may show Google AdMob ads. '
+                'Music and radio may include third-party catalogue content; rights '
+                'remain with their owners. Local device media is supported. '
+                'See Privacy Policy and Terms on kalpkrutinfotech.com.',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
