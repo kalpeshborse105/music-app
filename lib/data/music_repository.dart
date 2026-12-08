@@ -111,6 +111,7 @@ class MusicRepository {
     String query, {
     int offset = 0,
     int limit = AppConstants.defaultPageSize,
+    String? language,
   }) async {
     final String q = query.trim();
     if (q.isEmpty) return SearchResult.empty;
@@ -134,7 +135,8 @@ class MusicRepository {
     }
 
     // Cache only the first page (the common case); later pages are paginated.
-    final String cacheKey = 'search:${q.toLowerCase()}:$offset:$limit';
+    final String langKey = (language ?? '').trim().toLowerCase();
+    final String cacheKey = 'search:${q.toLowerCase()}:$offset:$limit:$langKey';
     if (offset == 0) {
       final SearchResult? cached = _searchCache.get(cacheKey);
       if (cached != null) return cached;
@@ -144,6 +146,14 @@ class MusicRepository {
     // not break search (spec §29/§41).
     final List<Future<SearchResult>> futures = providers.map((MusicProvider p) async {
       try {
+        if (p is CustomApiProvider) {
+          return await p.search(
+            q,
+            offset: offset,
+            limit: limit,
+            language: language,
+          );
+        }
         return await p.search(q, offset: offset, limit: limit);
       } catch (e) {
         Logger.warn('Search failed on ${p.id}', error: e);
@@ -387,23 +397,31 @@ class MusicRepository {
   Future<Artist> getArtist(Artist artist) =>
       _providerFor(artist.providerId).getArtist(artist.id);
 
-  Future<List<Track>> artistTopTracks(Artist artist) async {
+  Future<List<Track>> artistTopTracks(Artist artist, {String? language}) async {
     try {
       final String target = artist.name.isNotEmpty
           ? artist.name
           : (artist.id.contains(':') ? artist.id.split(':').last : artist.id);
-      return await _providerFor(artist.providerId).getArtistTopTracks(target);
+      final MusicProvider p = _providerFor(artist.providerId);
+      if (p is CustomApiProvider) {
+        return await p.getArtistTopTracks(target, language: language);
+      }
+      return await p.getArtistTopTracks(target);
     } catch (_) {
       return <Track>[];
     }
   }
 
-  Future<List<Album>> artistAlbums(Artist artist) async {
+  Future<List<Album>> artistAlbums(Artist artist, {String? language}) async {
     try {
       final String target = artist.name.isNotEmpty
           ? artist.name
           : (artist.id.contains(':') ? artist.id.split(':').last : artist.id);
-      return await _providerFor(artist.providerId).getArtistAlbums(target);
+      final MusicProvider p = _providerFor(artist.providerId);
+      if (p is CustomApiProvider) {
+        return await p.getArtistAlbums(target, language: language);
+      }
+      return await p.getArtistAlbums(target);
     } catch (_) {
       return <Album>[];
     }
@@ -850,7 +868,42 @@ class MusicRepository {
     );
     // Admin includeDisabled keeps every row for editing; Home/Web dedupe repeats.
     if (includeDisabled) return result;
-    return _dedupeCatalogSections(result);
+    return _dedupeCatalogSections(_filterSectionsByPreferredLang(result, lang));
+  }
+
+  /// Home language filter: prefs ∪ Browse Languages.
+  /// Prefer DB `language`; keep `all` only for untagged shelves; never rename groups.
+  List<CatalogSection> _filterSectionsByPreferredLang(
+    List<CatalogSection> sections,
+    String? lang,
+  ) {
+    if (lang == null || lang.isEmpty || lang.toLowerCase() == 'all') {
+      return sections;
+    }
+    final Set<String> wants = lang
+        .toLowerCase()
+        .split(',')
+        .map((String s) => s.trim())
+        .where((String s) => s.isNotEmpty && s != 'all')
+        .toSet();
+    if (wants.isEmpty) return sections;
+    return sections.where((CatalogSection s) {
+      final String g =
+          s.displayGroup.trim().toLowerCase().replaceAll('_', ' ');
+      if (g == 'browse languages' ||
+          g == 'browse by languages' ||
+          g == 'languages' ||
+          g == 'language') {
+        return true;
+      }
+      final String rowLang = s.language.trim().toLowerCase();
+      if (wants.contains(rowLang)) return true;
+      // Untagged / multilingual shelves still show until DB language is set.
+      if (rowLang.isEmpty || rowLang == 'all') return true;
+      final String blob =
+          '${s.displayTitle} ${s.sourceUrl} ${s.subtitle ?? ''}'.toLowerCase();
+      return wants.any((String w) => blob.contains(w));
+    }).toList();
   }
 
   Future<List<CatalogSection>> _getCatalogSectionsRaw({
@@ -1085,20 +1138,32 @@ class MusicRepository {
         rows.whereType<Map<String, dynamic>>(),
       );
       if (lang != null && lang.isNotEmpty && lang.toLowerCase() != 'all') {
-        final String want = lang.toLowerCase();
-        mapList = mapList.where((Map<String, dynamic> m) {
-          final String rowLang =
-              (m['language'] as String? ?? 'all').toLowerCase();
-          if (rowLang == 'all' || rowLang == want) return true;
-          final String group = (m['display_group'] as String? ?? '')
-              .trim()
-              .toLowerCase()
-              .replaceAll('_', ' ');
-          return group == 'browse languages' ||
-              group == 'browse by languages' ||
-              group == 'languages' ||
-              group == 'language';
-        }).toList();
+        final Set<String> wants = lang
+            .toLowerCase()
+            .split(',')
+            .map((String s) => s.trim())
+            .where((String s) => s.isNotEmpty && s != 'all')
+            .toSet();
+        if (wants.isNotEmpty) {
+          mapList = mapList.where((Map<String, dynamic> m) {
+            final String rowLang =
+                (m['language'] as String? ?? 'all').toLowerCase();
+            if (rowLang == 'all' || wants.contains(rowLang)) return true;
+            // Title/url soft match (e.g. language tagged "all" but Hindi shelf)
+            final String blob =
+                '${m['display_title'] ?? ''} ${m['source_url'] ?? ''}'
+                    .toLowerCase();
+            if (wants.any((String w) => blob.contains(w))) return true;
+            final String group = (m['display_group'] as String? ?? '')
+                .trim()
+                .toLowerCase()
+                .replaceAll('_', ' ');
+            return group == 'browse languages' ||
+                group == 'browse by languages' ||
+                group == 'languages' ||
+                group == 'language';
+          }).toList();
+        }
       }
       return mapList
           .map((Map<String, dynamic> m) => CatalogSection.fromJson(m))
@@ -1355,7 +1420,7 @@ class MusicRepository {
         explicit: false,
         mediaType: MediaType.audio,
         isStreamable: true,
-        isDownloadable: false,
+        isDownloadable: true,
         hasLyrics: false,
         qualityOptions: const <AudioQuality>[AudioQuality.high],
         commercialUseAllowed: false,

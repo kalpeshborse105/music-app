@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -24,6 +23,7 @@ import '../widgets/cards.dart';
 import '../widgets/glass_card.dart';
 import '../widgets/inline_ad_slot.dart';
 import '../widgets/admob_banner_card.dart';
+import '../widgets/language_preference_sheet.dart';
 import '../widgets/state_views.dart';
 import '../widgets/track_tile.dart';
 import '../../domain/models/advertisement.dart';
@@ -32,10 +32,12 @@ import '../../domain/models/artist.dart';
 import 'album_screen.dart';
 import 'app_shell.dart';
 import 'artist_screen.dart';
+import 'catalog_group_screen.dart';
 import 'list_screen.dart';
+import '../../core/storage/settings_store.dart';
 import '../../data/services/deep_link_service.dart';
 
-/// Home: greeting, trending, and admin-managed catalogue shelves (no mood/language filters).
+/// Home: greeting, trending, and admin-managed catalogue shelves.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -52,6 +54,11 @@ class HomeScreen extends StatefulWidget {
   /// Silent background refresh (no pull UI) — used after warm-up / login.
   static void silentRefreshLatest() {
     _activeState?._silentBackgroundRefresh();
+  }
+
+  /// After language Done — reload catalogue + trending for new prefs (no pull).
+  static void applyLanguagePreferences() {
+    _activeState?._applyLanguagePreferences();
   }
 
   @override
@@ -110,15 +117,29 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     await _silentBackgroundRefresh();
   }
 
+  Future<void> _applyLanguagePreferences() async {
+    if (!mounted) return;
+    setState(() {
+      _infiniteTracks.clear();
+      _currentOffset = 0;
+      _hasMore = true;
+    });
+    await _silentBackgroundRefresh(reloadTracks: true);
+  }
+
   /// Fetch latest catalogue without blocking or flashing the UI.
-  Future<void> _silentBackgroundRefresh() async {
+  Future<void> _silentBackgroundRefresh({bool reloadTracks = false}) async {
     if (!mounted) return;
     try {
       final MusicRepository repo = context.read<MusicRepository>();
       final LibraryController library = context.read<LibraryController>();
+      final String langCsv =
+          context.read<SettingsStore>().preferredLanguagesCsv;
       // Bypass disk cache, but do NOT hard-refresh every Jio shelf (that stalls Home).
-      List<CatalogSection> fresh =
-          await repo.getCatalogSections(forceRefresh: true);
+      List<CatalogSection> fresh = await repo.getCatalogSections(
+        forceRefresh: true,
+        lang: langCsv,
+      );
       // Hydrate empty shelves (TRACK rows + Daily Mix cards) from detail cache
       // so Home never shows a fake count with zero openable tracks.
       final List<CatalogSection> thinShelves = fresh
@@ -154,8 +175,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       setState(() {
         _catalogSectionsFuture = Future<List<CatalogSection>>.value(fresh);
       });
-      // Refresh trending only if empty — never wipe a good list on a soft reopen.
-      if (_infiniteTracks.isEmpty) {
+      if (reloadTracks || _infiniteTracks.isEmpty) {
         await _loadInitialTracks();
       } else {
         unawaited(_loadInitialTracks(preserveExisting: true));
@@ -188,9 +208,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     });
     try {
       final MusicRepository repo = context.read<MusicRepository>();
+      final String langCsv =
+          context.read<SettingsStore>().preferredLanguagesCsv;
       final PagedResult<Track> paged = await repo.trendingPaged(
         limit: 20,
         offset: 0,
+        language: langCsv,
       );
       if (mounted) {
         setState(() {
@@ -218,9 +241,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     setState(() => _isLoadingMore = true);
     try {
       final MusicRepository repo = context.read<MusicRepository>();
+      final String langCsv =
+          context.read<SettingsStore>().preferredLanguagesCsv;
       final PagedResult<Track> paged = await repo.trendingPaged(
         limit: 20,
         offset: _currentOffset,
+        language: langCsv,
       );
       if (mounted) {
         setState(() {
@@ -264,8 +290,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (!_initialized) {
       _initialized = true;
       final MusicRepository repo = context.read<MusicRepository>();
+      final String langCsv =
+          context.read<SettingsStore>().preferredLanguagesCsv;
       // Cache-first: paint local catalogue + last trending page immediately.
-      _catalogSectionsFuture = repo.getCatalogSections(forceRefresh: false);
+      _catalogSectionsFuture = repo.getCatalogSections(
+        forceRefresh: false,
+        lang: langCsv,
+      );
       final List<Track> cachedTrending = repo.readTrendingHomeCache();
       if (cachedTrending.isNotEmpty) {
         _infiniteTracks
@@ -468,7 +499,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ),
           Row(
             children: <Widget>[
-              if (kIsWeb)
+              if (kIsWeb) ...<Widget>[
+                _buildMusicLanguagesChip(context),
                 Padding(
                   padding: const EdgeInsets.only(right: 6),
                   child: Tooltip(
@@ -506,6 +538,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     ),
                   ),
                 ),
+              ],
               IconButton(
                 icon: const Icon(Icons.search_rounded, size: 22),
                 tooltip: 'Search',
@@ -519,6 +552,47 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ],
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildMusicLanguagesChip(BuildContext context) {
+    final SettingsStore settings = context.watch<SettingsStore>();
+    final List<String> langs = settings.preferredLanguages;
+    final String label = langs.isEmpty
+        ? 'Music Languages'
+        : langs
+            .take(3)
+            .map(
+              (String s) =>
+                  s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}',
+            )
+            .join(', ') +
+            (langs.length > 3 ? ', …' : '');
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: TextButton(
+        onPressed: () => LanguagePreferenceSheet.showEditor(context),
+        style: TextButton.styleFrom(
+          foregroundColor: context.textSecondary,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          visualDensity: VisualDensity.compact,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Text(
+              label,
+              style: const TextStyle(
+                fontFamily: 'Inter',
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(width: 4),
+            const Icon(Icons.keyboard_arrow_down_rounded, size: 18),
+          ],
+        ),
       ),
     );
   }
@@ -1451,6 +1525,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           title: groupTitle,
                           topPadding: AppSpacing.sm,
                           actionLabel: sections.length > 1 ? 'See all' : null,
+                          onAction: sections.length > 1
+                              ? () => Navigator.of(context).push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) => CatalogGroupScreen(
+                                        groupTitle: groupTitle,
+                                        sections: sections,
+                                      ),
+                                    ),
+                                  )
+                              : null,
                         ),
                         if (artistsOnly)
                           SizedBox(
@@ -1498,7 +1582,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  /// Two-row horizontal shelf: short screens 5/row, large 10/row (max 2 rows).
+  /// Dynamic 2–3 horizontal rows: show all items, split evenly (e.g. 15/15 or 10/10/10).
   Widget _buildDoubleRowShelf({
     required BuildContext context,
     required int itemCount,
@@ -1506,11 +1590,23 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     required double itemWidth,
     required NullableIndexedWidgetBuilder itemBuilder,
   }) {
-    final double width = MediaQuery.sizeOf(context).width;
-    final int perRow = width >= 700 ? 10 : 5;
-    final int visible = math.min(itemCount, perRow * 2);
-    final int row1Count = math.min(perRow, visible);
-    final int row2Count = math.max(0, visible - row1Count);
+    if (itemCount <= 0) return const SizedBox.shrink();
+
+    // Decide 1 / 2 / 3 rows from volume; keep each row horizontally scrollable.
+    final int rowCount;
+    if (itemCount <= 8) {
+      rowCount = 1;
+    } else if (itemCount <= 24) {
+      rowCount = 2;
+    } else {
+      rowCount = 3;
+    }
+
+    final int base = itemCount ~/ rowCount;
+    final int rem = itemCount % rowCount;
+    final List<int> sizes = <int>[
+      for (int r = 0; r < rowCount; r++) base + (r < rem ? 1 : 0),
+    ];
 
     Widget row(int start, int count) {
       return SizedBox(
@@ -1526,15 +1622,21 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       );
     }
 
+    int start = 0;
+    final List<Widget> rows = <Widget>[];
+    for (int r = 0; r < rowCount; r++) {
+      final int n = sizes[r];
+      if (n <= 0) continue;
+      if (rows.isNotEmpty) {
+        rows.add(const SizedBox(height: AppSpacing.sm));
+      }
+      rows.add(row(start, n));
+      start += n;
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        row(0, row1Count),
-        if (row2Count > 0) ...<Widget>[
-          const SizedBox(height: AppSpacing.sm),
-          row(row1Count, row2Count),
-        ],
-      ],
+      children: rows,
     );
   }
 

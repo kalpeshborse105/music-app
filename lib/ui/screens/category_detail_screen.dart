@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/storage/settings_store.dart';
 import '../../data/music_repository.dart';
 import '../../domain/models/search_result.dart';
 import '../../domain/models/track.dart';
@@ -51,7 +52,10 @@ class _CategoryDetailScreenState extends State<CategoryDetailScreen> {
       value.toLowerCase().startsWith('http://') ||
       value.toLowerCase().startsWith('https://');
 
-  Future<List<Track>> _resolveTracks(MusicRepository repo) async {
+  Future<List<Track>> _resolveTracks(
+    MusicRepository repo, {
+    String? language,
+  }) async {
     final String link = (widget.sourceUrl ?? '').trim().isNotEmpty
         ? widget.sourceUrl!.trim()
         : widget.query.trim();
@@ -79,16 +83,21 @@ class _CategoryDetailScreenState extends State<CategoryDetailScreen> {
       } catch (_) {}
     }
 
-    final SearchResult primary = await repo.search(widget.query, limit: 30);
+    final SearchResult primary =
+        await repo.search(widget.query, limit: 30, language: language);
     if (primary.tracks.isNotEmpty) return primary.tracks;
-    final SearchResult fallback =
-        await repo.search('${widget.title} songs', limit: 25);
+    final SearchResult fallback = await repo.search(
+      '${widget.title} songs',
+      limit: 25,
+      language: language,
+    );
     return fallback.tracks;
   }
 
   void _loadTracks() {
     final MusicRepository repo = context.read<MusicRepository>();
-    _tracksFuture = _resolveTracks(repo);
+    final String lang = context.read<SettingsStore>().preferredLanguagesCsv;
+    _tracksFuture = _resolveTracks(repo, language: lang);
   }
 
   @override

@@ -21,6 +21,7 @@ import '../theme/app_colors.dart';
 import '../theme/app_spacing.dart';
 import '../widgets/admob_banner_card.dart';
 import '../widgets/glass_card.dart';
+import '../widgets/language_preference_sheet.dart';
 import 'admin_screen.dart';
 import 'library_screen.dart';
 import 'list_screen.dart';
@@ -264,14 +265,37 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
                   const SizedBox(height: AppSpacing.lg),
 
-                  // Audio & Playback Section
-                  _buildSectionTitle(context, 'Audio & Playback'),
+                  // Music & Playback
+                  _buildSectionTitle(context, 'Music & Playback'),
                   EchoGlassCard(
                     padding: EdgeInsets.zero,
                     borderRadius: AppSpacing.radiusLg,
                     backgroundColor: isDark ? null : AppColors.lightSurface,
                     child: Column(
                       children: <Widget>[
+                        ListTile(
+                          leading: Icon(
+                            Icons.translate_rounded,
+                            color: isDark
+                                ? AppColors.secondary
+                                : AppColors.lightSecondaryAccent,
+                          ),
+                          title: const Text('Music Languages',
+                              style: TextStyle(fontWeight: FontWeight.w600)),
+                          subtitle: Text(
+                            settings.preferredLanguages
+                                .map(
+                                  (String s) => s.isEmpty
+                                      ? s
+                                      : '${s[0].toUpperCase()}${s.substring(1)}',
+                                )
+                                .join(', '),
+                          ),
+                          trailing: const Icon(Icons.chevron_right_rounded),
+                          onTap: () =>
+                              LanguagePreferenceSheet.showEditor(context),
+                        ),
+                        const Divider(height: 1),
                         ListTile(
                           leading: Icon(
                             Icons.graphic_eq_rounded,

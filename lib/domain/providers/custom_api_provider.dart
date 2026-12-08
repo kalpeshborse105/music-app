@@ -28,6 +28,14 @@ class CustomApiProvider extends BaseMusicProvider {
     required super.cache,
   });
 
+  /// Upgrade JioSaavn / SaavnCDN thumbs (50x50 / 150x150) to 500x500 covers.
+  static String _hiResArt(String? url) {
+    if (url == null || url.trim().isEmpty) return '';
+    String u = url.trim().replaceFirst('http://', 'https://');
+    u = u.replaceAll(RegExp(r'\d{2,3}x\d{2,3}'), '500x500');
+    return u;
+  }
+
   @override
   String get id => 'custom_api';
 
@@ -40,7 +48,7 @@ class CustomApiProvider extends BaseMusicProvider {
   @override
   ProviderCapabilities get capabilities => const ProviderCapabilities(
         streaming: true,
-        downloading: false,
+        downloading: true,
         backgroundPlayback: true,
         lyrics: false,
         playlists: false,
@@ -81,61 +89,186 @@ class CustomApiProvider extends BaseMusicProvider {
     int offset = 0,
     int limit = 20,
     String? cursor,
+    String? language,
   }) async {
     if (_baseUrl.isEmpty) {
       return SearchResult(query: query, tracks: const <Track>[]);
     }
 
     final int page = (offset ~/ limit) + 1;
-    final Uri uri = Uri.parse('$_baseUrl/api/search').replace(
-      queryParameters: <String, String>{
-        'q': query,
-        'limit': limit.toString(),
-        'p': page.toString(),
-      },
-    );
+    final Map<String, String> qp = <String, String>{
+      'q': query,
+      'limit': limit.toString(),
+      'p': page.toString(),
+    };
+    if (language != null && language.trim().isNotEmpty) {
+      qp['lang'] = language.trim();
+    }
 
     try {
-      final http.Response res = await http.get(uri).timeout(const Duration(seconds: 15));
-      if (res.statusCode != 200) {
-        return SearchResult(query: query, tracks: const <Track>[]);
+      // JioSaavn-style: full autocomplete bundle (albums first) + song hits.
+      final Uri allUri =
+          Uri.parse('$_baseUrl/api/search/all').replace(queryParameters: qp);
+      final http.Response allRes =
+          await http.get(allUri).timeout(const Duration(seconds: 15));
+
+      List<Track> tracks = <Track>[];
+      List<Album> albums = <Album>[];
+      List<Artist> artists = <Artist>[];
+      List<Playlist> playlists = <Playlist>[];
+
+      if (allRes.statusCode == 200) {
+        final Map<String, dynamic> body =
+            jsonDecode(allRes.body) as Map<String, dynamic>;
+        final Map<String, dynamic> results =
+            (body['results'] as Map<String, dynamic>?) ?? <String, dynamic>{};
+
+        List<dynamic> blockItems(String key) {
+          final dynamic block = results[key];
+          if (block is Map && block['items'] is List) {
+            return block['items'] as List<dynamic>;
+          }
+          return <dynamic>[];
+        }
+
+        // Prefer dedicated album entities from autocomplete / search.
+        for (final dynamic raw in blockItems('albums')) {
+          if (raw is! Map) continue;
+          final Map<String, dynamic> m = Map<String, dynamic>.from(raw);
+          final Album? al = _mapAlbumEntity(m);
+          if (al != null) albums.add(al);
+        }
+        for (final dynamic raw in blockItems('artists')) {
+          if (raw is! Map) continue;
+          final Artist? a =
+              _mapArtistEntity(Map<String, dynamic>.from(raw));
+          if (a != null) artists.add(a);
+        }
+        for (final dynamic raw in blockItems('playlists')) {
+          if (raw is! Map) continue;
+          final Playlist? p =
+              _mapPlaylistEntity(Map<String, dynamic>.from(raw));
+          if (p != null) playlists.add(p);
+        }
+        for (final dynamic raw in blockItems('songs')) {
+          if (raw is! Map) continue;
+          tracks.add(_mapTrack(Map<String, dynamic>.from(raw)));
+        }
+        // topquery often mirrors the best album/song match — put albums ahead.
+        for (final dynamic raw in blockItems('topquery')) {
+          if (raw is! Map) continue;
+          final Map<String, dynamic> m = Map<String, dynamic>.from(raw);
+          final String t = (m['type'] ?? '').toString().toLowerCase();
+          if (t == 'album') {
+            final Album? al = _mapAlbumEntity(m);
+            if (al != null &&
+                !albums.any((Album a) => a.id == al.id || a.title == al.title)) {
+              albums.insert(0, al);
+            }
+          }
+        }
       }
 
-      final Map<String, dynamic> body = jsonDecode(res.body) as Map<String, dynamic>;
-      final List<dynamic> rawTracks = (body['tracks'] as List<dynamic>?) ?? <dynamic>[];
-
-      final List<Track> tracks = rawTracks.map((dynamic item) {
-        return _mapTrack(item as Map<String, dynamic>);
-      }).toList();
-
-      final Map<String, Artist> artistMap = <String, Artist>{};
-      final Map<String, Album> albumMap = <String, Album>{};
-
-      for (final Track t in tracks) {
-        for (final Artist a in t.artists) {
-          final String key = a.name.trim().toLowerCase();
-          if (key.isNotEmpty && !artistMap.containsKey(key)) {
-            artistMap[key] = a;
+      // Fallback / fill songs from classic search endpoint.
+      if (tracks.isEmpty || offset > 0) {
+        final Uri uri =
+            Uri.parse('$_baseUrl/api/search').replace(queryParameters: qp);
+        final http.Response res =
+            await http.get(uri).timeout(const Duration(seconds: 15));
+        if (res.statusCode == 200) {
+          final Map<String, dynamic> body =
+              jsonDecode(res.body) as Map<String, dynamic>;
+          final List<dynamic> rawTracks =
+              (body['tracks'] as List<dynamic>?) ?? <dynamic>[];
+          final List<Track> more = rawTracks
+              .map((dynamic item) => _mapTrack(item as Map<String, dynamic>))
+              .toList();
+          if (offset > 0) {
+            tracks = more;
+          } else if (tracks.isEmpty) {
+            tracks = more;
           }
         }
-        if (t.album != null && t.album!.title.trim().isNotEmpty) {
-          final String key = t.album!.title.trim().toLowerCase();
-          if (!albumMap.containsKey(key)) {
-            albumMap[key] = t.album!;
+      }
+
+      // Enrich albums/artists from tracks if autocomplete was thin.
+      if (albums.isEmpty || artists.isEmpty) {
+        final Map<String, Artist> artistMap = <String, Artist>{
+          for (final Artist a in artists)
+            a.name.trim().toLowerCase(): a,
+        };
+        final Map<String, Album> albumMap = <String, Album>{
+          for (final Album a in albums)
+            a.title.trim().toLowerCase(): a,
+        };
+        for (final Track t in tracks) {
+          for (final Artist a in t.artists) {
+            final String key = a.name.trim().toLowerCase();
+            if (key.isNotEmpty) artistMap.putIfAbsent(key, () => a);
+          }
+          if (t.album != null && t.album!.title.trim().isNotEmpty) {
+            final String key = t.album!.title.trim().toLowerCase();
+            albumMap.putIfAbsent(key, () => t.album!);
           }
         }
+        if (artists.isEmpty) artists = artistMap.values.toList();
+        if (albums.isEmpty) albums = albumMap.values.toList();
       }
 
       return SearchResult(
         query: query,
         tracks: tracks,
-        artists: artistMap.values.toList(),
-        albums: albumMap.values.toList(),
+        artists: artists,
+        albums: albums,
+        playlists: playlists,
       );
     } catch (e) {
       debugPrint('[CustomApiProvider] Search error: $e');
       return SearchResult(query: query, tracks: const <Track>[]);
     }
+  }
+
+  Album? _mapAlbumEntity(Map<String, dynamic> m) {
+    final String id = (m['id'] ?? m['albumid'] ?? m['token'] ?? '').toString();
+    final String title = (m['title'] ?? m['name'] ?? '').toString().trim();
+    if (title.isEmpty) return null;
+    final String image = (m['image'] ?? m['artwork_url'] ?? '').toString();
+    return Album(
+      id: id.isNotEmpty ? 'custom_api:album:$id' : 'custom_api:album:$title',
+      providerId: 'custom_api',
+      providerAlbumId: id.isNotEmpty ? id : title,
+      title: title,
+      artworkUrl: image.isEmpty ? null : image,
+      artists: const <Artist>[],
+    );
+  }
+
+  Artist? _mapArtistEntity(Map<String, dynamic> m) {
+    final String id = (m['id'] ?? m['token'] ?? '').toString();
+    final String name = (m['title'] ?? m['name'] ?? '').toString().trim();
+    if (name.isEmpty) return null;
+    final String image = (m['image'] ?? m['artwork_url'] ?? '').toString();
+    return Artist(
+      id: id.isNotEmpty ? 'custom_api:artist:$id' : 'custom_api:artist:$name',
+      providerId: 'custom_api',
+      providerArtistId: id.isNotEmpty ? id : name,
+      name: name,
+      imageUrl: image.isEmpty ? null : image,
+    );
+  }
+
+  Playlist? _mapPlaylistEntity(Map<String, dynamic> m) {
+    final String id = (m['id'] ?? m['token'] ?? '').toString();
+    final String title = (m['title'] ?? m['name'] ?? '').toString().trim();
+    if (title.isEmpty) return null;
+    final String image = (m['image'] ?? m['artwork_url'] ?? '').toString();
+    return Playlist(
+      id: id.isNotEmpty ? 'custom_api:playlist:$id' : 'custom_api:playlist:$title',
+      providerId: 'custom_api',
+      title: title,
+      artworkUrl: image.isEmpty ? null : image,
+      source: PlaylistSource.provider,
+    );
   }
 
   @override
@@ -310,7 +443,9 @@ class CustomApiProvider extends BaseMusicProvider {
       final double s = (rawDur is num) ? rawDur.toDouble() : (double.tryParse(rawDur.toString()) ?? 0.0);
       durationMs = s > 10000 ? s.round() : (s * 1000).round();
     }
-    final String? artworkUrl = item['artwork_url'] as String?;
+    final String artworkUrl = _hiResArt(
+      item['artwork_url'] as String? ?? item['image'] as String?,
+    );
 
     return Track(
       id: 'custom_api:track:$trackId',
@@ -330,14 +465,14 @@ class CustomApiProvider extends BaseMusicProvider {
         providerId: id,
         providerAlbumId: trackId,
         title: item['album'] as String? ?? 'Single',
-        artworkUrl: artworkUrl,
+        artworkUrl: artworkUrl.isEmpty ? null : artworkUrl,
       ),
       duration: Duration(milliseconds: durationMs),
-      artworkUrl: artworkUrl,
+      artworkUrl: artworkUrl.isEmpty ? null : artworkUrl,
       explicit: false,
       mediaType: MediaType.audio,
       isStreamable: true,
-      isDownloadable: false,
+      isDownloadable: true,
       hasLyrics: false,
       qualityOptions: const <AudioQuality>[AudioQuality.high, AudioQuality.veryHigh],
       commercialUseAllowed: false,
@@ -831,26 +966,48 @@ class CustomApiProvider extends BaseMusicProvider {
       );
 
   @override
-  Future<List<Album>> getArtistAlbums(String artistId) async {
+  Future<List<Album>> getArtistAlbums(String artistId, {String? language}) async {
     final String cleanName = (artistId.contains(':') ? artistId.split(':').last : artistId).trim();
     if (_baseUrl.isNotEmpty) {
       try {
         final Uri uri = Uri.parse('$_baseUrl/api/artist/${Uri.encodeComponent(cleanName)}').replace(
-          queryParameters: <String, String>{'albums': '20'},
+          queryParameters: <String, String>{
+            'albums': '20',
+            if (language != null && language.trim().isNotEmpty) 'lang': language.trim(),
+          },
         );
         final http.Response res = await http.get(uri).timeout(const Duration(seconds: 12));
         if (res.statusCode == 200) {
           final Map<String, dynamic> body = jsonDecode(res.body) as Map<String, dynamic>;
           final List<dynamic> raw = (body['top_albums'] as List<dynamic>?) ?? <dynamic>[];
           if (raw.isNotEmpty) {
+            final String artistLabel = (body['name'] as String?)?.trim().isNotEmpty == true
+                ? body['name'].toString().trim()
+                : cleanName;
             return raw.map((dynamic item) {
               final Map<String, dynamic> m = item as Map<String, dynamic>;
+              final String art = _hiResArt(
+                m['image']?.toString() ?? m['artwork_url']?.toString(),
+              );
+              final String subtitleArtist = (m['subtitle'] ?? m['artist'] ?? artistLabel)
+                  .toString()
+                  .trim();
+              final String albumArtist =
+                  subtitleArtist.isNotEmpty ? subtitleArtist : artistLabel;
               return Album(
                 id: 'custom_api:album:${m['id'] ?? ''}',
                 providerId: id,
                 providerAlbumId: m['id']?.toString() ?? '',
                 title: m['title']?.toString() ?? m['name']?.toString() ?? 'Album',
-                artworkUrl: m['image']?.toString() ?? m['artwork_url']?.toString(),
+                artists: <Artist>[
+                  Artist(
+                    id: 'custom_api:artist:$albumArtist',
+                    providerId: id,
+                    providerArtistId: albumArtist,
+                    name: albumArtist,
+                  ),
+                ],
+                artworkUrl: art.isEmpty ? null : art,
               );
             }).toList();
           }
@@ -861,12 +1018,15 @@ class CustomApiProvider extends BaseMusicProvider {
   }
 
   @override
-  Future<List<Track>> getArtistTopTracks(String artistId) async {
+  Future<List<Track>> getArtistTopTracks(String artistId, {String? language}) async {
     final String cleanName = (artistId.contains(':') ? artistId.split(':').last : artistId).trim();
     if (_baseUrl.isNotEmpty) {
       try {
         final Uri uri = Uri.parse('$_baseUrl/api/artist/${Uri.encodeComponent(cleanName)}').replace(
-          queryParameters: <String, String>{'songs': '30'},
+          queryParameters: <String, String>{
+            'songs': '30',
+            if (language != null && language.trim().isNotEmpty) 'lang': language.trim(),
+          },
         );
         final http.Response res = await http.get(uri).timeout(const Duration(seconds: 12));
         if (res.statusCode == 200) {

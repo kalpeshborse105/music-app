@@ -21,6 +21,28 @@ class SettingsStore extends ChangeNotifier {
   static const String _kAutoplayRadio = 'set_autoplay_radio';
   static const String _kArtistLabels = 'set_show_artist_labels';
   static const String _kPreferredLanguage = 'set_music_language';
+  static const String _kPreferredLanguages = 'set_music_languages';
+  static const String _kLanguagePrefsChosen = 'set_music_languages_chosen';
+
+  /// Languages offered in the JioSaavn-style preference sheet (no selection cap).
+  static const List<String> availableMusicLanguages = <String>[
+    'hindi',
+    'english',
+    'marathi',
+    'telugu',
+    'tamil',
+    'gujarati',
+    'punjabi',
+    'haryanvi',
+    'rajasthani',
+    'sanskrit',
+    'bhojpuri',
+    'bengali',
+    'kannada',
+    'malayalam',
+    'odia',
+    'assamese',
+  ];
 
   SharedPreferences? _prefs;
 
@@ -100,11 +122,57 @@ class SettingsStore extends ChangeNotifier {
   }
 
   // ---- Language Preference ----
-  String get preferredLanguage =>
-      _p.getString(_kPreferredLanguage) ?? 'hindi';
+  /// Legacy single language (first of multi, default hindi).
+  String get preferredLanguage {
+    final List<String> multi = preferredLanguages;
+    return multi.isNotEmpty ? multi.first : 'hindi';
+  }
 
   set preferredLanguage(String value) {
-    _p.setString(_kPreferredLanguage, value.toLowerCase());
+    preferredLanguages = <String>[value.toLowerCase()];
+  }
+
+  /// Selected music languages (CSV-compatible with API `lang=`). Default: hindi.
+  List<String> get preferredLanguages {
+    final List<String>? stored = _p.getStringList(_kPreferredLanguages);
+    if (stored != null && stored.isNotEmpty) {
+      return stored
+          .map((String s) => s.trim().toLowerCase())
+          .where((String s) => s.isNotEmpty)
+          .toList();
+    }
+    final String legacy = (_p.getString(_kPreferredLanguage) ?? '').trim();
+    if (legacy.isNotEmpty) {
+      return legacy
+          .split(',')
+          .map((String s) => s.trim().toLowerCase())
+          .where((String s) => s.isNotEmpty)
+          .toList();
+    }
+    return <String>['hindi'];
+  }
+
+  set preferredLanguages(List<String> values) {
+    final List<String> clean = values
+        .map((String s) => s.trim().toLowerCase())
+        .where((String s) => s.isNotEmpty)
+        .toSet()
+        .toList();
+    final List<String> finalList =
+        clean.isEmpty ? <String>['hindi'] : clean;
+    _p.setStringList(_kPreferredLanguages, finalList);
+    _p.setString(_kPreferredLanguage, finalList.join(','));
+    _p.setBool(_kLanguagePrefsChosen, true);
+    notifyListeners();
+  }
+
+  String get preferredLanguagesCsv => preferredLanguages.join(',');
+
+  bool get hasChosenMusicLanguages =>
+      _p.getBool(_kLanguagePrefsChosen) ?? false;
+
+  void markMusicLanguagesChosen() {
+    _p.setBool(_kLanguagePrefsChosen, true);
     notifyListeners();
   }
 

@@ -65,14 +65,47 @@ class DeepLinkService {
   }
 
   void openFromPayload(Map<String, dynamic> data) {
+    final String title =
+        '${data['preview_title'] ?? data['title'] ?? ''}'.trim();
+
+    // Prefer explicit share / deep-link URL when admin/FCM includes one.
+    for (final String key in <String>[
+      'url',
+      'link',
+      'deep_link',
+      'share_url',
+      'click_action',
+    ]) {
+      final String raw = '${data[key] ?? ''}'.trim();
+      if (raw.startsWith('http://') ||
+          raw.startsWith('https://') ||
+          raw.startsWith('com.kalpkrut.beats://')) {
+        try {
+          openUri(Uri.parse(raw));
+          return;
+        } catch (_) {}
+      }
+    }
+
     final String type = '${data['target_type'] ?? data['type'] ?? ''}'
-        .toLowerCase();
+        .toLowerCase()
+        .trim();
     final String id = '${data['target_id'] ?? data['id'] ?? ''}'.trim();
     if (id.isEmpty) return;
+
+    if (id.startsWith('http://') ||
+        id.startsWith('https://') ||
+        id.startsWith('com.kalpkrut.beats://')) {
+      try {
+        openUri(Uri.parse(id));
+        return;
+      } catch (_) {}
+    }
+
     openTyped(
       type.isEmpty ? 'song' : type,
       id,
-      title: '${data['preview_title'] ?? data['title'] ?? ''}',
+      title: title,
     );
   }
 
@@ -132,12 +165,26 @@ class DeepLinkService {
 
   Future<void> openTyped(String type, String id, {String title = ''}) async {
     String clean = id.trim();
-    if (!clean.startsWith('http://') && !clean.startsWith('https://')) {
-      if (clean.contains(':')) {
-        clean = clean.split(':').last;
-      }
+    try {
+      clean = Uri.decodeComponent(clean);
+    } catch (_) {}
+    if (clean.startsWith('http://') || clean.startsWith('https://')) {
+      // Full URL as id — open via URI parser when path looks like our share links.
+      try {
+        final Uri asUri = Uri.parse(clean);
+        if (asUri.host.contains('kalpkrut') ||
+            asUri.scheme == 'com.kalpkrut.beats') {
+          openUri(asUri);
+          return;
+        }
+      } catch (_) {}
+    } else if (clean.contains(':') &&
+        !clean.startsWith('content://') &&
+        !clean.startsWith('file://')) {
+      // custom_api:album:TOKEN → TOKEN (keep last segment)
+      clean = clean.split(':').last;
     }
-    final String kind = type.toLowerCase();
+    final String kind = type.toLowerCase().trim();
     final String dedupeKey = '$kind:$clean';
     if (_lastHandled == dedupeKey) return;
     _lastHandled = dedupeKey;
@@ -166,19 +213,7 @@ class DeepLinkService {
         return;
       }
       if (kind == 'album') {
-        final String albumId = clean.replaceFirst('custom_api:album:', '');
-        nav.push(
-          MaterialPageRoute<void>(
-            builder: (_) => AlbumScreen(
-              album: Album(
-                id: 'custom_api:album:$albumId',
-                providerId: 'custom_api',
-                providerAlbumId: albumId,
-                title: title.isNotEmpty ? title : 'Album',
-              ),
-            ),
-          ),
-        );
+        await _openAlbum(ctx, clean, title: title);
         return;
       }
       if (kind == 'artist') {
@@ -204,6 +239,61 @@ class DeepLinkService {
     } catch (e) {
       Logger.warn('deep link open failed', error: e);
     }
+  }
+
+  Future<void> _openAlbum(
+    BuildContext context,
+    String id, {
+    String title = '',
+  }) async {
+    final String albumId = id
+        .replaceFirst('custom_api:album:', '')
+        .replaceFirst('album:', '')
+        .trim();
+    if (albumId.isEmpty) return;
+
+    Album album = Album(
+      id: 'custom_api:album:$albumId',
+      providerId: 'custom_api',
+      providerAlbumId: albumId,
+      title: title.isNotEmpty ? title : 'Album',
+    );
+
+    final MusicRepository? repo = _repo;
+    List<Track>? tracks;
+    if (repo != null) {
+      try {
+        final Album resolved = await repo.getAlbum(album);
+        album = resolved;
+      } catch (_) {}
+      try {
+        tracks = await repo.albumTrackList(album);
+      } catch (_) {}
+      // Fallback: treat id as a song token / URL if album resolve fails.
+      if (tracks == null || tracks.isEmpty) {
+        try {
+          final Track? single = await repo.resolveTrack(albumId);
+          if (single != null) {
+            if (!context.mounted) return;
+            await TrackActions.play(context, single);
+            KalpkrutBeatsApp.navigatorKey.currentState?.push(
+              MaterialPageRoute<void>(builder: (_) => const PlayerScreen()),
+            );
+            return;
+          }
+        } catch (_) {}
+      }
+    }
+
+    if (!context.mounted) return;
+    KalpkrutBeatsApp.navigatorKey.currentState?.push(
+      MaterialPageRoute<void>(
+        builder: (_) => AlbumScreen(
+          album: album,
+          initialTracks: tracks,
+        ),
+      ),
+    );
   }
 
   Future<void> _openSong(

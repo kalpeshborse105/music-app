@@ -27,6 +27,14 @@ class Artwork extends StatelessWidget {
     return _failedUrls.contains(u);
   }
 
+  /// Upgrade SaavnCDN / Jio thumbs to 500x500 so album/artist cards show covers.
+  static String? upgradeUrl(String? url) {
+    if (url == null || url.trim().isEmpty) return null;
+    String u = url.trim().replaceFirst('http://', 'https://');
+    u = u.replaceAll(RegExp(r'\d{2,3}x\d{2,3}'), '500x500');
+    return u;
+  }
+
   const Artwork({
     super.key,
     required this.url,
@@ -41,14 +49,16 @@ class Artwork extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bool isBlocked = isCorsBlockedOnWeb(url);
+    final String? resolved = upgradeUrl(url);
+    final bool isBlocked = isCorsBlockedOnWeb(resolved);
     final bool isRemote = !isBlocked &&
-        url != null && (url!.startsWith('http://') || url!.startsWith('https://'));
+        resolved != null &&
+        (resolved.startsWith('http://') || resolved.startsWith('https://'));
 
     final Widget imageWidget = !isRemote
         ? _fallback(context)
         : CachedNetworkImage(
-            imageUrl: url!,
+            imageUrl: resolved,
             width: size,
             height: size,
             fit: fit,

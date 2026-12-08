@@ -2463,20 +2463,20 @@ def resolve_catalog_items(source_type, source_id, slug, language="all", source_u
                     langs,
                 )
                 raw_songs = []
-                if isinstance(res, dict):
-                    detected_title = res.get("title") or res.get("name") or detected_title
+            if isinstance(res, dict):
+                detected_title = res.get("title") or res.get("name") or detected_title
                     detected_artwork = (
                         res.get("image")
                         or res.get("artwork_url")
                         or res.get("header_image")
                         or detected_artwork
                     )
-                    raw_songs = res.get("list") or res.get("songs") or res.get("tracks") or []
-                if raw_songs:
-                    tracks = dedupe(_tracks(raw_songs))
-                    if tracks:
-                        detected_artwork = detected_artwork or tracks[0].get("artwork_url")
-                        return tracks, False, "ok", detected_title, detected_artwork
+                raw_songs = res.get("list") or res.get("songs") or res.get("tracks") or []
+            if raw_songs:
+                tracks = dedupe(_tracks(raw_songs))
+                if tracks:
+                    detected_artwork = detected_artwork or tracks[0].get("artwork_url")
+                    return tracks, False, "ok", detected_title, detected_artwork
             # Playlist-details path (some mix tokens resolve as playlists)
             info_pl = entity_details("playlist", token=source_id, limit=50, languages=langs)
             pl_tracks = info_pl.get("tracks") or []
@@ -2758,9 +2758,9 @@ def sync_catalog_from_supabase():
                                 extra = json.loads(err)
                                 if isinstance(extra, dict):
                                     if "excluded_track_ids" in extra:
-                                        r["excluded_track_ids"] = extra.get("excluded_track_ids", [])
+                                r["excluded_track_ids"] = extra.get("excluded_track_ids", [])
                                     if "custom_tracks" in extra:
-                                        r["custom_tracks"] = extra.get("custom_tracks", [])
+                                r["custom_tracks"] = extra.get("custom_tracks", [])
                                     if extra.get("original_source_type"):
                                         r["source_type"] = extra["original_source_type"]
                                     if extra.get("display_mode"):
@@ -2912,10 +2912,10 @@ def upsert_single_catalog_section_to_supabase(section):
     if not SUPABASE_URL or not (SUPABASE_SERVICE_ROLE_KEY or SUPABASE_ANON_KEY):
         return True, section
 
-    auth_key = SUPABASE_SERVICE_ROLE_KEY or SUPABASE_ANON_KEY
-    headers = {
-        "apikey": SUPABASE_ANON_KEY,
-        "Authorization": f"Bearer {auth_key}",
+        auth_key = SUPABASE_SERVICE_ROLE_KEY or SUPABASE_ANON_KEY
+        headers = {
+            "apikey": SUPABASE_ANON_KEY,
+            "Authorization": f"Bearer {auth_key}",
         "Content-Type": "application/json",
         "Prefer": "resolution=merge-duplicates,return=representation",
         "User-Agent": "MusicApp/1.0",
@@ -3726,10 +3726,10 @@ def _reconcile_catalog_with_supabase(force=False, bypass_authority=False):
     """
     if not bypass_authority and time.time() < _CATALOG_LOCAL_AUTHORITY_UNTIL:
         return None
-    remote_rows = sync_catalog_from_supabase()
-    if not remote_rows:
+        remote_rows = sync_catalog_from_supabase()
+        if not remote_rows:
         return None
-    with CATALOG_LOCK:
+        with CATALOG_LOCK:
         # Re-check after the (slow) remote fetch — create/save may have started meantime.
         if not bypass_authority and time.time() < _CATALOG_LOCAL_AUTHORITY_UNTIL:
             print("[Catalog] reconcile aborted — admin authority window active after remote fetch")
@@ -3771,8 +3771,8 @@ def _reconcile_catalog_with_supabase(force=False, bypass_authority=False):
         )
         _write_local_catalog_sections(merged)
         _CATALOG_SECTIONS_MEM["data"] = merged
-        _CATALOG_SECTIONS_MEM["at"] = time.time()
-        _CATALOG_SECTIONS_MEM["synced_at"] = time.time()
+            _CATALOG_SECTIONS_MEM["at"] = time.time()
+            _CATALOG_SECTIONS_MEM["synced_at"] = time.time()
     print(f"[Catalog] Supabase reconcile ok ({len(merged)} sections, dropped {len(dropped)})")
     return merged
 
@@ -3861,7 +3861,7 @@ def load_catalog_sections():
         and (now - _CATALOG_LAST_BG_RECONCILE_AT) >= _CATALOG_BG_RECONCILE_MIN_GAP
     ):
         _CATALOG_LAST_BG_RECONCILE_AT = now
-        threading.Thread(target=_bg_sync_catalog_from_supabase, daemon=True).start()
+            threading.Thread(target=_bg_sync_catalog_from_supabase, daemon=True).start()
 
     if mem:
         fixed = _sanitize_sections_list(_dedupe_catalog_section_rows(list(mem)))
@@ -4187,7 +4187,25 @@ def api_catalog_sections():
     if group_filter:
         sections = [s for s in sections if (s.get("display_group") or "").lower() == group_filter.lower()]
     if lang_filter and lang_filter != "all":
-        sections = [s for s in sections if s.get("language") in ("all", lang_filter)]
+        # Support multi-select CSV (hindi,marathi) — never treat whole CSV as one language id.
+        wants = {
+            str(x).strip().lower()
+            for x in parse_languages(lang_filter)
+            if str(x).strip() and str(x).strip().lower() != "all"
+        }
+        if wants:
+            def _keep_section_lang(s):
+                row = str(s.get("language") or "all").strip().lower()
+                if row in wants or row == "all":
+                    return True
+                g = str(s.get("display_group") or "").strip().lower().replace("_", " ")
+                return g in (
+                    "browse languages",
+                    "browse by languages",
+                    "languages",
+                    "language",
+                )
+            sections = [s for s in sections if _keep_section_lang(s)]
 
     _ensure_catalog_items_disk_loaded()
     lite = request.args.get("lite", "").lower() in ("1", "true", "yes")
@@ -4463,7 +4481,7 @@ def api_catalog_refresh_single_section(section_key):
 
         sec_copy["last_refresh"] = now_ts
         sec_copy["updated_at"] = now_ts
-        if existing:
+    if existing:
             _, items_c, meta = existing
             _CATALOG_ITEMS_CACHE[key] = (float(now_ts), items_c, dict(meta))
             _mark_catalog_items_dirty()
@@ -4543,9 +4561,9 @@ def api_catalog_preview():
             detected_artwork = meta.get("detected_artwork")
 
     if not items:
-        items, is_mock, provider_status, detected_title, detected_artwork = resolve_catalog_items(
+    items, is_mock, provider_status, detected_title, detected_artwork = resolve_catalog_items(
             parsed["source_type"], parsed["source_id"], parsed["slug"], req_lang
-        )
+    )
     title = detected_title or parsed["default_title"]
     return jsonify({
         "valid": True,
@@ -4873,12 +4891,12 @@ def api_catalog_update_section(section_key):
         fut = _CATALOG_RESOLVER_POOL.submit(_resolve_update)
         try:
             items, is_mock, provider_status, detected_title, detected_artwork = fut.result(timeout=6.0)
-            sec["items"] = items
-            sec["item_count"] = len(items)
-            sec["is_mock"] = is_mock
-            sec["provider_status"] = provider_status
-            if detected_artwork and not body.get("custom_artwork_url"):
-                sec["custom_artwork_url"] = detected_artwork
+        sec["items"] = items
+        sec["item_count"] = len(items)
+        sec["is_mock"] = is_mock
+        sec["provider_status"] = provider_status
+        if detected_artwork and not body.get("custom_artwork_url"):
+            sec["custom_artwork_url"] = detected_artwork
             sec_k = sec.get("key", section_key)
             if not is_mock and provider_status == "ok" and items:
                 did_refresh_source = True
@@ -4973,7 +4991,7 @@ def api_catalog_update_section(section_key):
     if "is_banner" in body:
         val = body["is_banner"]
         if val is not None:
-            sec["is_banner"] = val if isinstance(val, bool) else str(val).lower() in ("true", "1", "yes")
+        sec["is_banner"] = val if isinstance(val, bool) else str(val).lower() in ("true", "1", "yes")
     if "campaign_start" in body:
         val = body.get("campaign_start")
         sec["campaign_start"] = int(val) if (val is not None and str(val).isdigit()) else None
@@ -4983,14 +5001,14 @@ def api_catalog_update_section(section_key):
     if "position" in body:
         val = body.get("position")
         if val is not None:
-            try:
+        try:
                 sec["position"] = int(val)
             except (ValueError, TypeError):
-                pass
+            pass
     if "is_enabled" in body:
         val = body["is_enabled"]
         if val is not None:
-            sec["is_enabled"] = val if isinstance(val, bool) else str(val).lower() in ("true", "1", "yes")
+        sec["is_enabled"] = val if isinstance(val, bool) else str(val).lower() in ("true", "1", "yes")
     if "excluded_track_ids" in body:
         sec["excluded_track_ids"] = list(body["excluded_track_ids"]) if isinstance(body["excluded_track_ids"], list) else []
     if "custom_tracks" in body:
@@ -4998,7 +5016,7 @@ def api_catalog_update_section(section_key):
 
     sec["updated_at"] = int(time.time())
     if did_refresh_source:
-        sec["last_refresh"] = int(time.time())
+    sec["last_refresh"] = int(time.time())
 
     supabase_configured = bool(SUPABASE_URL and (SUPABASE_SERVICE_ROLE_KEY or SUPABASE_ANON_KEY))
     if supabase_configured:
@@ -5053,7 +5071,7 @@ def api_catalog_delete_section(section_key):
         if not ok and supabase_configured:
             remote_ok = False
         _CATALOG_ITEMS_CACHE.pop(sk, None)
-        _CATALOG_ITEMS_CACHE.pop(section_key, None)
+    _CATALOG_ITEMS_CACHE.pop(section_key, None)
         if s.get("id"):
             _CATALOG_ITEMS_CACHE.pop(str(s.get("id")), None)
 
@@ -5104,7 +5122,7 @@ def api_catalog_reorder_sections():
         seen.add(rk)
         sec["position"] = pos
         new_list.append(sec)
-        pos += 1
+            pos += 1
 
     for remaining in sorted(
         (s for s in sections if str(s.get("key") or s.get("id") or "") not in seen),

@@ -101,54 +101,21 @@ class _AdMobBannerCardState extends State<AdMobBannerCard> {
 
     final bool isDark = Theme.of(context).brightness == Brightness.dark;
 
+    // Clean banner — no "SPONSORED" chrome (AdMob creatives already identify ads).
     return Container(
       margin: widget.margin,
-      padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
+      alignment: Alignment.center,
+      padding: const EdgeInsets.symmetric(vertical: 4),
       decoration: BoxDecoration(
         color: isDark
-            ? AppColors.surfaceContainerHigh.withValues(alpha: 0.40)
+            ? AppColors.surfaceContainerHigh.withValues(alpha: 0.28)
             : AppColors.lightElevatedSurface,
-        borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
-        border: Border.all(
-          color: isDark ? AppColors.borderSubtle : AppColors.lightBorder,
-          width: 0.8,
-        ),
+        borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          Padding(
-            padding: const EdgeInsets.only(left: 4, bottom: 4),
-            child: Row(
-              children: <Widget>[
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-                  decoration: BoxDecoration(
-                    color: AppColors.secondary.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(3),
-                  ),
-                  child: const Text(
-                    'SPONSORED',
-                    style: TextStyle(
-                      fontFamily: 'Inter',
-                      fontSize: 8.5,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.8,
-                      color: AppColors.secondary,
-                    ),
-                  ),
-                ),
-                const Spacer(),
-              ],
-            ),
-          ),
-          SizedBox(
-            width: _bannerAd!.size.width.toDouble(),
-            height: _bannerAd!.size.height.toDouble(),
-            child: AdWidget(ad: _bannerAd!),
-          ),
-        ],
+      child: SizedBox(
+        width: _bannerAd!.size.width.toDouble(),
+        height: _bannerAd!.size.height.toDouble(),
+        child: AdWidget(ad: _bannerAd!),
       ),
     );
   }

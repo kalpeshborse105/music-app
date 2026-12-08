@@ -1,0 +1,129 @@
+{
+  "deleted_ok": 541,
+  "deleted_fail": 96,
+  "fails": [
+    {
+      "key": "album_aslhm4,8iv0_",
+      "title": "E-Mortal Boy"
+    },
+    {
+      "key": "album_,gtpezsv7,i_",
+      "title": "FRESH"
+    },
+    {
+      "key": "album_mf,jsl3aai4_",
+      "title": "Amba"
+    },
+    {
+      "key": "album_gzrt,ogilru_",
+      "title": "Graho Thi Vadhare Loko Nadya"
+    },
+    {
+      "key": "album_4,xrictlxdi_",
+      "title": "Jai Hanuman (From \"King of Salangpur\")"
+    },
+    {
+      "key": "album_ihv4a,bn1um_",
+      "title": "Maa"
+    },
+    {
+      "key": "album_vyfgbc,zddc_",
+      "title": "Pyar Matlabi"
+    },
+    {
+      "key": "album_idjrk,596kw_",
+      "title": "Aot [Hindi]"
+    },
+    {
+      "key": "album_lhgqn,srpya_",
+      "title": "Udta Teer"
+    },
+    {
+      "key": "album_pt,9wknvhl8_",
+      "title": "Cosmic Samson (Original Motion Picture Soundtrack)"
+    },
+    {
+      "key": "album_4dxooznh,t8_",
+      "title": "Aadi Anant"
+    },
+    {
+      "key": "album_8oak2dp,yy8_",
+      "title": "Just Overrated"
+    },
+    {
+      "key": "album_ifaaql,jfi0_",
+      "title": "Aayo Karwachauth Tyohar"
+    },
+    {
+      "key": "album_o,di3,wbx5s_",
+      "title": "Jagmag Karti Aai Diwali"
+    },
+    {
+      "key": "album_agnf,xue_eo_",
+      "title": "Kalyo Kood Padyo Mela Mein"
+    },
+    {
+      "key": "album_,3e67p0js64_",
+      "title": "Sajan Dildo Hari"
+    },
+    {
+      "key": "album_9,ob53x0agw_",
+      "title": "Subh Vivha (Rajasthani Vivha Geet)"
+    },
+    {
+      "key": "album_2_mniux9,1k_",
+      "title": "Teen Aankhya Ro Mobile"
+    },
+    {
+      "key": "album_x246g,03670_",
+      "title": "Thare Bin Ji Na Lage"
+    },
+    {
+      "key": "album_sc,b1ssjm3a_",
+      "title": "Zalim Hai Duniya"
+    },
+    {
+      "key": "album_,bhlcefro80_",
+      "title": "O.M: Operation Mole"
+    },
+    {
+      "key": "album_ffwtx,j,fc0_",
+      "title": "Hey Kannamma"
+    },
+    {
+      "key": "playlist_unu5ddn8s,huoxiegmm6lq__",
+      "title": "Best Of 80s - Kannada"
+    },
+    {
+      "key": "playlist_feuhq,3lifuwkg5tvhi3fw__",
+      "title": "Best Of 90s - Kannada"
+    },
+    {
+      "key": "playlist_tu5nebi4mbhbb,u5yp5iaa__",
+      "title": "Let's Play - Shivani Singh"
+    },
+    {
+      "key": "playlist_z,b97uk1hyp71f3qfg7qoa__",
+      "title": "Let's Play - Shiva Choudhary"
+    },
+    {
+      "key": "playlist_zi,vdsdn6kg_",
+      "title": "Shiv Bhola Bhandari - Rajasthani"
+    },
+    {
+      "key": "playlist_l,dkewz,il_us6o99jg3mq__",
+      "title": "Pawan Singh - Sad Songs"
+    },
+    {
+      "key": "playlist_fyk2ziwsx,x71f3qfg7qoa__",
+      "title": "Shilpi Raj - Love Songs"
+    },
+    {
+      "key": "playlist_vdfqupuse,0gsw2i1rxdhq__",
+      "title": "Arjun Janya - Love Songs - Kannada"
+    }
+  ],
+  "before_count": 742,
+  "after_count": 201,
+  "kept_expected": 105
+}

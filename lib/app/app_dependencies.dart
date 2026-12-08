@@ -147,7 +147,10 @@ class AppDependencies {
     );
     final RecommendationEngine recommendations =
         RecommendationEngine(repository: repository);
-    final SearchController search = SearchController(repository: repository);
+    final SearchController search = SearchController(
+      repository: repository,
+      settings: settings,
+    );
     final LocalMusicProvider? localProvider =
         registry.byId('local') as LocalMusicProvider?;
 

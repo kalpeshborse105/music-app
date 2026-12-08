@@ -1,0 +1,189 @@
+{
+  "applied": 52,
+  "skipped_existing": 0,
+  "errors": 0,
+  "error_details": [],
+  "added_sample": [
+    {
+      "n": 1,
+      "title": "2026",
+      "group": "Featured Albums",
+      "key": "album_7tnt1i_grnm_"
+    },
+    {
+      "n": 2,
+      "title": "Aashiqui 2",
+      "group": "Featured Albums",
+      "key": "album__indcmfnv9o_"
+    },
+    {
+      "n": 3,
+      "title": "Ae Dil Hai Mushkil",
+      "group": "Featured Albums",
+      "key": "album_2bytwh6xkwk_"
+    },
+    {
+      "n": 4,
+      "title": "Ammayi (From \"ANIMAL\") [Telugu]",
+      "group": "Featured Albums",
+      "key": "album_9gdc95w29dm_"
+    },
+    {
+      "n": 5,
+      "title": "Aot [Hindi]",
+      "group": "Featured Albums",
+      "key": "album_idjrk_596kw_"
+    },
+    {
+      "n": 6,
+      "title": "Best of 2025",
+      "group": "Featured Albums",
+      "key": "album_zgyjndswm1c_"
+    },
+    {
+      "n": 7,
+      "title": "Bhediya",
+      "group": "Featured Albums",
+      "key": "album_wsm2aoubajk_"
+    },
+    {
+      "n": 8,
+      "title": "Bhoot - Part One: The Haunted Ship",
+      "group": "Featured Albums",
+      "key": "album_3ibaak0xjsc_"
+    },
+    {
+      "n": 9,
+      "title": "Bollywood Classic Hits",
+      "group": "Featured Albums",
+      "key": "album_ou5ur0ffpha_"
+    },
+    {
+      "n": 10,
+      "title": "Dilwale Dulhania Le Jayenge",
+      "group": "Featured Albums",
+      "key": "album_il9hglkwptk_"
+    },
+    {
+      "n": 11,
+      "title": "Gehra Hua (From \"Dhurandhar\")",
+      "group": "Featured Albums",
+      "key": "album_uvzblpajpva_"
+    },
+    {
+      "n": 12,
+      "title": "Humnava Mere",
+      "group": "Featured Albums",
+      "key": "album_fbumroasubm_"
+    },
+    {
+      "n": 13,
+      "title": "Jannat",
+      "group": "Featured Albums",
+      "key": "album_bgnqyftpfru_"
+    },
+    {
+      "n": 14,
+      "title": "Jo Tum Mere Ho",
+      "group": "Featured Albums",
+      "key": "album_kxurlgjeqg4_"
+    },
+    {
+      "n": 15,
+      "title": "Kedarnath",
+      "group": "Featured Albums",
+      "key": "album_0vzpwdp3hhs_"
+    },
+    {
+      "n": 16,
+      "title": "Munjya (Original Motion Picture Soundtrack)",
+      "group": "Featured Albums",
+      "key": "album_uqhuz7yqw7s_"
+    },
+    {
+      "n": 17,
+      "title": "Namit Malhotra's Ramayana [Hindi]",
+      "group": "Featured Albums",
+      "key": "album_mu4mtc7oqim_"
+    },
+    {
+      "n": 18,
+      "title": "Raees",
+      "group": "Featured Albums",
+      "key": "album_lvmzagg76vy_"
+    },
+    {
+      "n": 19,
+      "title": "Romantic Classics Hits",
+      "group": "Featured Albums",
+      "key": "album_xyxt_gwryaa_"
+    },
+    {
+      "n": 20,
+      "title": "Saiyaara",
+      "group": "Featured Albums",
+      "key": "album_a_jb8phfiii_"
+    },
+    {
+      "n": 21,
+      "title": "Sajan Sajan Teri Dulhan - Classic Jhankar Beats",
+      "group": "Featured Albums",
+      "key": "album_nsrhe6kqvxi_"
+    },
+    {
+      "n": 22,
+      "title": "Teri Baaton Mein Aisa Uljha Jiya",
+      "group": "Featured Albums",
+      "key": "album_mjvyywfhwe4_"
+    },
+    {
+      "n": 23,
+      "title": "Udta Teer",
+      "group": "Featured Albums",
+      "key": "album_lhgqn_srpya_"
+    },
+    {
+      "n": 24,
+      "title": "Winter Vibes 2026",
+      "group": "Featured Albums",
+      "key": "album__l7ngqvsihs_"
+    },
+    {
+      "n": 25,
+      "title": "World Music Day 2026",
+      "group": "Featured Albums",
+      "key": "album_tbd4novgj_8_"
+    },
+    {
+      "n": 26,
+      "title": "Zihaal e Miskin",
+      "group": "Featured Albums",
+      "key": "album_7ngxqdhjqtk_"
+    },
+    {
+      "n": 27,
+      "title": "Best Of 70s - Hindi",
+      "group": "Back To 90s",
+      "key": "playlist_gnsip1i2g6zfo9wdeazfba__"
+    },
+    {
+      "n": 28,
+      "title": "Best Of 80s - Hindi",
+      "group": "Back To 90s",
+      "key": "playlist_nobsv3qear5fo9wdeazfba__"
+    },
+    {
+      "n": 29,
+      "title": "Let's Play - Jubin Nautiyal - Hindi",
+      "group": "Featured Tracks",
+      "key": "playlist_cyd1elb4lx5iesjqt9hmoq__"
+    },
+    {
+      "n": 30,
+      "title": "Let's Play - Kumar Sanu - Hindi",
+      "group": "Featured Tracks",
+      "key": "playlist_qebmhg7y1ue_"
+    }
+  ],
+  "total_requested": 52
+}

@@ -1,0 +1,466 @@
+{
+  "timestamp": "2026-12-07T18:12:58.512548+00:00",
+  "apply": false,
+  "languages": [
+    "hindi",
+    "marathi",
+    "punjabi"
+  ],
+  "types": [
+    "playlist",
+    "album"
+  ],
+  "playlist_group": "Featured Playlists",
+  "album_group": "Featured Albums",
+  "discovered": 158,
+  "skipped_count": 24,
+  "pending_count": 30,
+  "pending": [
+    {
+      "kind": "album",
+      "language": "hindi",
+      "display_title": "Aot [Hindi]",
+      "display_group": "Featured Albums",
+      "source_url": "https://www.jiosaavn.com/album/aot-hindi/idjRK,596Kw_",
+      "source_id": "idjRK,596Kw_",
+      "source_type": "album",
+      "key": "album_idjrk,596kw_"
+    },
+    {
+      "kind": "album",
+      "language": "hindi",
+      "display_title": "Namit Malhotra's Ramayana [Hindi]",
+      "display_group": "Featured Albums",
+      "source_url": "https://www.jiosaavn.com/album/namit-malhotras-ramayana-hindi/Mu4mtC7OQIM_",
+      "source_id": "Mu4mtC7OQIM_",
+      "source_type": "album",
+      "key": "album_mu4mtc7oqim_"
+    },
+    {
+      "kind": "album",
+      "language": "hindi",
+      "display_title": "Udta Teer",
+      "display_group": "Featured Albums",
+      "source_url": "https://www.jiosaavn.com/album/udta-teer/LHgqn,SRpyA_",
+      "source_id": "LHgqn,SRpyA_",
+      "source_type": "album",
+      "key": "album_lhgqn,srpya_"
+    },
+    {
+      "kind": "album",
+      "language": "marathi",
+      "display_title": "Aadi Anant",
+      "display_group": "Featured Albums",
+      "source_url": "https://www.jiosaavn.com/album/aadi-anant/4DxoOznH,t8_",
+      "source_id": "4DxoOznH,t8_",
+      "source_type": "album",
+      "key": "album_4dxooznh,t8_"
+    },
+    {
+      "kind": "album",
+      "language": "marathi",
+      "display_title": "Bandhu (Original Motion Picture Soundtrack)",
+      "display_group": "Featured Albums",
+      "source_url": "https://www.jiosaavn.com/album/bandhu-original-motion-picture-soundtrack/bZ4aTpynIkI_",
+      "source_id": "bZ4aTpynIkI_",
+      "source_type": "album",
+      "key": "album_bz4atpyniki_"
+    },
+    {
+      "kind": "album",
+      "language": "marathi",
+      "display_title": "Gana Dhaav Re",
+      "display_group": "Featured Albums",
+      "source_url": "https://www.jiosaavn.com/album/gana-dhaav-re/p5KoY2uZHoY_",
+      "source_id": "p5KoY2uZHoY_",
+      "source_type": "album",
+      "key": "album_p5koy2uzhoy_"
+    },
+    {
+      "kind": "album",
+      "language": "marathi",
+      "display_title": "Jijai (Original Motion Picture Soundtrack)",
+      "display_group": "Featured Albums",
+      "source_url": "https://www.jiosaavn.com/album/jijai-original-motion-picture-soundtrack/oVC7AmJt86s_",
+      "source_id": "oVC7AmJt86s_",
+      "source_type": "album",
+      "key": "album_ovc7amjt86s_"
+    },
+    {
+      "kind": "album",
+      "language": "marathi",
+      "display_title": "Kapuskoonda (Original Motion Picture Soundtrack)",
+      "display_group": "Featured Albums",
+      "source_url": "https://www.jiosaavn.com/album/kapuskoonda-original-motion-picture-soundtrack/TkhH9sTWc48_",
+      "source_id": "TkhH9sTWc48_",
+      "source_type": "album",
+      "key": "album_tkhh9stwc48_"
+    },
+    {
+      "kind": "album",
+      "language": "punjabi",
+      "display_title": "Area 51",
+      "display_group": "Featured Albums",
+      "source_url": "https://www.jiosaavn.com/album/area-51/WrZp40yBms8_",
+      "source_id": "WrZp40yBms8_",
+      "source_type": "album",
+      "key": "album_wrzp40ybms8_"
+    },
+    {
+      "kind": "album",
+      "language": "punjabi",
+      "display_title": "BLINK TWICE",
+      "display_group": "Featured Albums",
+      "source_url": "https://www.jiosaavn.com/album/blink-twice/y5IKQ4RDtvk_",
+      "source_id": "y5IKQ4RDtvk_",
+      "source_type": "album",
+      "key": "album_y5ikq4rdtvk_"
+    },
+    {
+      "kind": "album",
+      "language": "punjabi",
+      "display_title": "FLAGSHIP",
+      "display_group": "Featured Albums",
+      "source_url": "https://www.jiosaavn.com/album/flagship/523kHOBkclQ_",
+      "source_id": "523kHOBkclQ_",
+      "source_type": "album",
+      "key": "album_523khobkclq_"
+    },
+    {
+      "kind": "album",
+      "language": "punjabi",
+      "display_title": "GOOD KID , BAD CHOICES",
+      "display_group": "Featured Albums",
+      "source_url": "https://www.jiosaavn.com/album/good-kid-bad-choices/oDYHCisazSo_",
+      "source_id": "oDYHCisazSo_",
+      "source_type": "album",
+      "key": "album_odyhcisazso_"
+    },
+    {
+      "kind": "album",
+      "language": "punjabi",
+      "display_title": "Just Overrated",
+      "display_group": "Featured Albums",
+      "source_url": "https://www.jiosaavn.com/album/just-overrated/8oaK2dp,YY8_",
+      "source_id": "8oaK2dp,YY8_",
+      "source_type": "album",
+      "key": "album_8oak2dp,yy8_"
+    },
+    {
+      "kind": "album",
+      "language": "punjabi",
+      "display_title": "Protocol",
+      "display_group": "Featured Albums",
+      "source_url": "https://www.jiosaavn.com/album/protocol/Zw33AXWkofY_",
+      "source_id": "Zw33AXWkofY_",
+      "source_type": "album",
+      "key": "album_zw33axwkofy_"
+    },
+    {
+      "kind": "album",
+      "language": "punjabi",
+      "display_title": "Since 2003",
+      "display_group": "Featured Albums",
+      "source_url": "https://www.jiosaavn.com/album/since-2003/a-VaGjiMuVQ_",
+      "source_id": "a-VaGjiMuVQ_",
+      "source_type": "album",
+      "key": "album_a_vagjimuvq_"
+    },
+    {
+      "kind": "album",
+      "language": "punjabi",
+      "display_title": "THE GOLDEN ERA",
+      "display_group": "Featured Albums",
+      "source_url": "https://www.jiosaavn.com/album/the-golden-era/HLMBBrRgEec_",
+      "source_id": "HLMBBrRgEec_",
+      "source_type": "album",
+      "key": "album_hlmbbrrgeec_"
+    },
+    {
+      "kind": "playlist",
+      "language": "hindi",
+      "display_title": "2000s Romance - Hindi",
+      "display_group": "Featured Playlists",
+      "source_url": "https://www.jiosaavn.com/featured/2000s-romance-hindi/C-YFu69qRHVieSJqt9HmOQ__",
+      "source_id": "C-YFu69qRHVieSJqt9HmOQ__",
+      "source_type": "playlist",
+      "key": "playlist_c_yfu69qrhviesjqt9hmoq__"
+    },
+    {
+      "kind": "playlist",
+      "language": "hindi",
+      "display_title": "Asli Pop",
+      "display_group": "Featured Playlists",
+      "source_url": "https://www.jiosaavn.com/featured/asli-pop/pDQtHvJRh4IGSw2I1RxdhQ__",
+      "source_id": "pDQtHvJRh4IGSw2I1RxdhQ__",
+      "source_type": "playlist",
+      "key": "playlist_pdqthvjrh4igsw2i1rxdhq__"
+    },
+    {
+      "kind": "playlist",
+      "language": "hindi",
+      "display_title": "Baarish Aur Dance",
+      "display_group": "Featured Playlists",
+      "source_url": "https://www.jiosaavn.com/featured/baarish-aur-dance/NJ4GEZisAeXfemJ68FuXsA__",
+      "source_id": "NJ4GEZisAeXfemJ68FuXsA__",
+      "source_type": "playlist",
+      "key": "playlist_nj4gezisaexfemj68fuxsa__"
+    },
+    {
+      "kind": "playlist",
+      "language": "hindi",
+      "display_title": "Best Of 2010s - Hindi",
+      "display_group": "Featured Playlists",
+      "source_url": "https://www.jiosaavn.com/featured/best-of-2010s-hindi/gn19HTwL-lfgEhiRleA1SQ__",
+      "source_id": "gn19HTwL-lfgEhiRleA1SQ__",
+      "source_type": "playlist",
+      "key": "playlist_gn19htwl_lfgehirlea1sq__"
+    },
+    {
+      "kind": "playlist",
+      "language": "hindi",
+      "display_title": "Best Of 70s - Hindi",
+      "display_group": "Featured Playlists",
+      "source_url": "https://www.jiosaavn.com/featured/best-of-70s-hindi/GnSiP1i2G6ZFo9wdEAzFBA__",
+      "source_id": "GnSiP1i2G6ZFo9wdEAzFBA__",
+      "source_type": "playlist",
+      "key": "playlist_gnsip1i2g6zfo9wdeazfba__"
+    },
+    {
+      "kind": "playlist",
+      "language": "hindi",
+      "display_title": "Best Of 80s - Hindi",
+      "display_group": "Featured Playlists",
+      "source_url": "https://www.jiosaavn.com/featured/best-of-80s-hindi/nobSv3qEar5Fo9wdEAzFBA__",
+      "source_id": "nobSv3qEar5Fo9wdEAzFBA__",
+      "source_type": "playlist",
+      "key": "playlist_nobsv3qear5fo9wdeazfba__"
+    },
+    {
+      "kind": "playlist",
+      "language": "hindi",
+      "display_title": "Best Of Rock - Hindi",
+      "display_group": "Featured Playlists",
+      "source_url": "https://www.jiosaavn.com/featured/best-of-rock-hindi/DGl4UBWnRqlFo9wdEAzFBA__",
+      "source_id": "DGl4UBWnRqlFo9wdEAzFBA__",
+      "source_type": "playlist",
+      "key": "playlist_dgl4ubwnrqlfo9wdeazfba__"
+    },
+    {
+      "kind": "playlist",
+      "language": "hindi",
+      "display_title": "Chill Maaro",
+      "display_group": "Featured Playlists",
+      "source_url": "https://www.jiosaavn.com/featured/chill-maaro/CZTTBas4j8RieSJqt9HmOQ__",
+      "source_id": "CZTTBas4j8RieSJqt9HmOQ__",
+      "source_type": "playlist",
+      "key": "playlist_czttbas4j8riesjqt9hmoq__"
+    },
+    {
+      "kind": "playlist",
+      "language": "hindi",
+      "display_title": "Ishqiyaan",
+      "display_group": "Featured Playlists",
+      "source_url": "https://www.jiosaavn.com/featured/ishqiyaan/dyqSeSlJrvI_",
+      "source_id": "dyqSeSlJrvI_",
+      "source_type": "playlist",
+      "key": "playlist_dyqsesljrvi_"
+    },
+    {
+      "kind": "playlist",
+      "language": "hindi",
+      "display_title": "Josh Hi Josh",
+      "display_group": "Featured Playlists",
+      "source_url": "https://www.jiosaavn.com/featured/josh-hi-josh/DByzia6eJfXuCJW60TJk1Q__",
+      "source_id": "DByzia6eJfXuCJW60TJk1Q__",
+      "source_type": "playlist",
+      "key": "playlist_dbyzia6ejfxucjw60tjk1q__"
+    },
+    {
+      "kind": "playlist",
+      "language": "hindi",
+      "display_title": "Let's Play - Jubin Nautiyal - Hindi",
+      "display_group": "Featured Playlists",
+      "source_url": "https://www.jiosaavn.com/featured/lets-play-jubin-nautiyal-hindi/cyd1elB4lx5ieSJqt9HmOQ__",
+      "source_id": "cyd1elB4lx5ieSJqt9HmOQ__",
+      "source_type": "playlist",
+      "key": "playlist_cyd1elb4lx5iesjqt9hmoq__"
+    },
+    {
+      "kind": "playlist",
+      "language": "hindi",
+      "display_title": "Let's Play - Kumar Sanu - Hindi",
+      "display_group": "Featured Playlists",
+      "source_url": "https://www.jiosaavn.com/featured/lets-play-kumar-sanu-hindi/QeBmhG7Y1uE_",
+      "source_id": "QeBmhG7Y1uE_",
+      "source_type": "playlist",
+      "key": "playlist_qebmhg7y1ue_"
+    },
+    {
+      "kind": "playlist",
+      "language": "hindi",
+      "display_title": "Let's Play - Mohammed Rafi - Hindi",
+      "display_group": "Featured Playlists",
+      "source_url": "https://www.jiosaavn.com/featured/lets-play-mohammed-rafi-hindi/HzNAgZVIJT4_",
+      "source_id": "HzNAgZVIJT4_",
+      "source_type": "playlist",
+      "key": "playlist_hznagzvijt4_"
+    },
+    {
+      "kind": "playlist",
+      "language": "hindi",
+      "display_title": "Let's Play - Pritam - Hindi",
+      "display_group": "Featured Playlists",
+      "source_url": "https://www.jiosaavn.com/featured/lets-play-pritam-hindi/MjVxP7sdcAo_",
+      "source_id": "MjVxP7sdcAo_",
+      "source_type": "playlist",
+      "key": "playlist_mjvxp7sdcao_"
+    }
+  ],
+  "skipped_sample": [
+    {
+      "kind": "playlist",
+      "title": "Best Of Dance - Hindi",
+      "perma_url": "https://www.jiosaavn.com/featured/best-of-dance-hindi/qVvfieICUY5ieSJqt9HmOQ__",
+      "language": "hindi"
+    },
+    {
+      "kind": "playlist",
+      "title": "Let's Play - Arijit Singh - Hindi",
+      "perma_url": "https://www.jiosaavn.com/featured/lets-play-arijit-singh-hindi/Iz0pi7nkjUE_",
+      "language": "hindi"
+    },
+    {
+      "kind": "playlist",
+      "title": "Viral Nation",
+      "perma_url": "https://www.jiosaavn.com/featured/viral-nation/tfVkYjaAbZJieSJqt9HmOQ__",
+      "language": "hindi"
+    },
+    {
+      "kind": "playlist",
+      "title": "Hindi Hit Songs",
+      "perma_url": "https://www.jiosaavn.com/featured/hindi-hit-songs/ZodsPn39CSjwxP8tCU-flw__",
+      "language": "hindi"
+    },
+    {
+      "kind": "playlist",
+      "title": "ArtistOne Finds",
+      "perma_url": "https://www.jiosaavn.com/featured/artistone-finds/nOyNH0fuWtGP3AiNrzXpzA__",
+      "language": "hindi"
+    },
+    {
+      "kind": "playlist",
+      "title": "Best Of 90s - Hindi",
+      "perma_url": "https://www.jiosaavn.com/featured/best-of-90s-hindi/j44dgfQrkXY_",
+      "language": "hindi"
+    },
+    {
+      "kind": "playlist",
+      "title": "Best Of Pop - Hindi",
+      "perma_url": "https://www.jiosaavn.com/featured/best-of-pop-hindi/xHa-oM3ldXAwkg5tVhI3fw__",
+      "language": "hindi"
+    },
+    {
+      "kind": "playlist",
+      "title": "Best Of Retro",
+      "perma_url": "https://www.jiosaavn.com/featured/best-of-retro/IFTYFbu2anRuOxiEGmm6lQ__",
+      "language": "hindi"
+    },
+    {
+      "kind": "playlist",
+      "title": "Best Of Indie - Hindi",
+      "perma_url": "https://www.jiosaavn.com/featured/best-of-indie-hindi/jnjK2XTv9-3uCJW60TJk1Q__",
+      "language": "hindi"
+    },
+    {
+      "kind": "playlist",
+      "title": "Jhakaas Remakes",
+      "perma_url": "https://www.jiosaavn.com/featured/jhakaas-remakes/7e2LtwVBX6JFo9wdEAzFBA__",
+      "language": "hindi"
+    },
+    {
+      "kind": "playlist",
+      "title": "Best Of 2000s - Hindi",
+      "perma_url": "https://www.jiosaavn.com/featured/best-of-2000s-hindi/w,zEBfumNkQGSw2I1RxdhQ__",
+      "language": "hindi"
+    },
+    {
+      "kind": "playlist",
+      "title": "Best Of Romance - Hindi",
+      "perma_url": "https://www.jiosaavn.com/featured/best-of-romance-hindi/SBKnUgjNeMIwkg5tVhI3fw__",
+      "language": "hindi"
+    },
+    {
+      "kind": "playlist",
+      "title": "Chartbusters 2026 - Hindi",
+      "perma_url": "https://www.jiosaavn.com/featured/chartbusters-2026-hindi/NrIqFBlMsLjoTK7Cft7y8w__",
+      "language": "hindi"
+    },
+    {
+      "kind": "playlist",
+      "title": "Best Of Sad Songs - Hindi",
+      "perma_url": "https://www.jiosaavn.com/featured/best-of-sad-songs-hindi/WjjhR,A3iLLuCJW60TJk1Q__",
+      "language": "hindi"
+    },
+    {
+      "kind": "playlist",
+      "title": "Workout - 1 Hour",
+      "perma_url": "https://www.jiosaavn.com/featured/workout-1-hour/Il9pGRwrp4ruCJW60TJk1Q__",
+      "language": "hindi"
+    },
+    {
+      "kind": "playlist",
+      "title": "Dance Hits 2026 - Hindi",
+      "perma_url": "https://www.jiosaavn.com/featured/dance-hits-2026-hindi/1Osn,A1PoiVwl9Cu-HDmVQ__",
+      "language": "hindi"
+    },
+    {
+      "kind": "playlist",
+      "title": "Chill Maaro: Lo-Fi Mix",
+      "perma_url": "https://www.jiosaavn.com/featured/chill-maaro-lo-fi-mix/mAA3xzx2Asqm0KYf4sgO,Q__",
+      "language": "hindi"
+    },
+    {
+      "kind": "playlist",
+      "title": "Best Of Ghazals - Hindi",
+      "perma_url": "https://www.jiosaavn.com/featured/best-of-ghazals-hindi/Kdb2rW52fiE_",
+      "language": "hindi"
+    },
+    {
+      "kind": "playlist",
+      "title": "Romantic Hits 2026 - Hindi",
+      "perma_url": "https://www.jiosaavn.com/featured/romantic-hits-2026-hindi/GIPBPar27Cbwf4TNfa3cig__",
+      "language": "hindi"
+    },
+    {
+      "kind": "playlist",
+      "title": "Let's Play - Himesh Reshammiya - Hindi",
+      "perma_url": "https://www.jiosaavn.com/featured/lets-play-himesh-reshammiya-hindi/NJvrQ0uZYrE_",
+      "language": "hindi"
+    },
+    {
+      "kind": "playlist",
+      "title": "90s Dance Dhamaaka",
+      "perma_url": "https://www.jiosaavn.com/featured/90s-dance-dhamaaka/g2LdJVC02t1ieSJqt9HmOQ__",
+      "language": "hindi"
+    },
+    {
+      "kind": "playlist",
+      "title": "Khandesh Express",
+      "perma_url": "https://www.jiosaavn.com/featured/khandesh-express/HiPdUKV-CuV2owbrZmPKxA__",
+      "language": "marathi"
+    },
+    {
+      "kind": "playlist",
+      "title": "Let's Play - Sambata - Marathi",
+      "perma_url": "https://www.jiosaavn.com/featured/lets-play-sambata-marathi/8ehef5uovOhxWb5,FqsjKg__",
+      "language": "marathi"
+    },
+    {
+      "kind": "album",
+      "title": "Eetha",
+      "perma_url": "https://www.jiosaavn.com/album/eetha/3,4QSbCmS3Q_",
+      "language": "hindi"
+    }
+  ]
+}

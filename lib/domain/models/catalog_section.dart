@@ -193,7 +193,7 @@ class CatalogSection {
         explicit: false,
         mediaType: MediaType.audio,
         isStreamable: true,
-        isDownloadable: false,
+        isDownloadable: true,
         hasLyrics: false,
         qualityOptions: const <AudioQuality>[AudioQuality.high],
         commercialUseAllowed: false,

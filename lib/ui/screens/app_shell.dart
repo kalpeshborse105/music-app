@@ -5,7 +5,10 @@ import 'package:provider/provider.dart';
 import '../../data/services/admob_service.dart';
 import '../../domain/playback/playback_controller.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_spacing.dart';
 import '../widgets/ad_popup_dialog.dart';
+import '../widgets/admob_banner_card.dart';
+import '../widgets/language_preference_sheet.dart';
 import '../widgets/mini_player.dart';
 import 'home_screen.dart';
 import 'library_screen.dart';
@@ -35,8 +38,11 @@ class _AppShellState extends State<AppShell> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      AdPopupDialog.showIfAvailable(context);
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await LanguagePreferenceSheet.showIfNeeded(context);
+      if (!mounted) return;
+      HomeScreen.resetToDefaultAndRefresh();
+      await AdPopupDialog.showIfAvailable(context);
     });
   }
 
@@ -71,9 +77,9 @@ class _AppShellState extends State<AppShell> {
       LibraryScreen.resetToDefault(context);
     }
 
-    // Natural transitions only (Profile or Library) — never every tab change,
-    // and never while a song / radio stream is actively playing.
-    if ((i == 1 || i == 3) && prevIndex != i) {
+    // Natural transitions: Library, Profile, or leaving Radio (radio-ending place).
+    // Never while audio/radio is actively playing.
+    if ((i == 1 || i == 3 || prevIndex == 2) && prevIndex != i) {
       final bool audioPlaying =
           context.read<PlaybackController>().isPlaying;
       AdMobService.instance.maybeShowInterstitialAtNaturalTransition(
@@ -144,6 +150,15 @@ class _AppShellState extends State<AppShell> {
                   Expanded(
                     child: IndexedStack(index: _index, children: _pages),
                   ),
+                  // Pathshala-style sticky banner above player (Home + other tabs).
+                  const AdMobBannerCard(
+                    margin: EdgeInsets.fromLTRB(
+                      AppSpacing.md,
+                      0,
+                      AppSpacing.md,
+                      4,
+                    ),
+                  ),
                   const MiniPlayer(),
                 ],
               ),
@@ -162,6 +177,15 @@ class _AppShellState extends State<AppShell> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
+            // Pathshala-style sticky banner just above mini-player.
+            const AdMobBannerCard(
+              margin: EdgeInsets.fromLTRB(
+                AppSpacing.md,
+                0,
+                AppSpacing.md,
+                4,
+              ),
+            ),
             const MiniPlayer(),
             Container(
               decoration: BoxDecoration(

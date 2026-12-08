@@ -405,32 +405,11 @@ class _SearchScreenState extends State<SearchScreen> {
     final r = search.result;
     final showAll = _selectedFilter == 'All';
 
+    // JioSaavn-like order: Albums → Playlists → Artists → Songs
     return ListView(
       controller: _resultsScroll,
       padding: const EdgeInsets.only(bottom: 24),
       children: <Widget>[
-        // Artists Section
-        if ((showAll || _selectedFilter == 'Artists') && r.artists.isNotEmpty) ...<Widget>[
-          const SectionHeader(title: 'Artists'),
-          SizedBox(
-            height: 168,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-              itemCount: r.artists.length,
-              separatorBuilder: (_, __) => const SizedBox(width: AppSpacing.md),
-              itemBuilder: (BuildContext c, int i) {
-                final a = r.artists[i];
-                return MediaCard.forArtist(
-                  artist: a,
-                  onTap: () => TrackActions.openArtist(context, a),
-                );
-              },
-            ),
-          ),
-        ],
-
-        // Albums Section
         if ((showAll || _selectedFilter == 'Albums') && r.albums.isNotEmpty) ...<Widget>[
           const SectionHeader(title: 'Albums'),
           SizedBox(
@@ -451,25 +430,6 @@ class _SearchScreenState extends State<SearchScreen> {
           ),
         ],
 
-        // Songs Section
-        if ((showAll || _selectedFilter == 'Songs') && r.tracks.isNotEmpty) ...<Widget>[
-          const SectionHeader(title: 'Tracks & Songs'),
-          for (int i = 0; i < r.tracks.length; i++)
-            Builder(builder: (_) {
-              final Track t = r.tracks[i];
-              final bool isCur = pc.currentTrack?.id == t.id;
-              return TrackTile(
-                track: t,
-                isCurrent: isCur,
-                isPlaying: isCur && pc.snapshot.isPlaying,
-                isLoading: isCur && pc.snapshot.isBuffering,
-                onTap: () => TrackActions.play(context, t, queue: r.tracks),
-                onMenu: () => showTrackActionsSheet(context, t),
-              );
-            }),
-        ],
-
-        // Playlists Section
         if ((showAll || _selectedFilter == 'Playlists') && r.playlists.isNotEmpty) ...<Widget>[
           const SectionHeader(title: 'Playlists'),
           SizedBox(
@@ -490,6 +450,43 @@ class _SearchScreenState extends State<SearchScreen> {
               },
             ),
           ),
+        ],
+
+        if ((showAll || _selectedFilter == 'Artists') && r.artists.isNotEmpty) ...<Widget>[
+          const SectionHeader(title: 'Artists'),
+          SizedBox(
+            height: 168,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+              itemCount: r.artists.length,
+              separatorBuilder: (_, __) => const SizedBox(width: AppSpacing.md),
+              itemBuilder: (BuildContext c, int i) {
+                final a = r.artists[i];
+                return MediaCard.forArtist(
+                  artist: a,
+                  onTap: () => TrackActions.openArtist(context, a),
+                );
+              },
+            ),
+          ),
+        ],
+
+        if ((showAll || _selectedFilter == 'Songs') && r.tracks.isNotEmpty) ...<Widget>[
+          const SectionHeader(title: 'Tracks & Songs'),
+          for (int i = 0; i < r.tracks.length; i++)
+            Builder(builder: (_) {
+              final Track t = r.tracks[i];
+              final bool isCur = pc.currentTrack?.id == t.id;
+              return TrackTile(
+                track: t,
+                isCurrent: isCur,
+                isPlaying: isCur && pc.snapshot.isPlaying,
+                isLoading: isCur && pc.snapshot.isBuffering,
+                onTap: () => TrackActions.play(context, t, queue: r.tracks),
+                onMenu: () => showTrackActionsSheet(context, t),
+              );
+            }),
         ],
 
         if (search.loadingMore)

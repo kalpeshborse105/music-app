@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../core/errors/app_exception.dart';
+import '../core/storage/settings_store.dart';
 import '../core/utils/debouncer.dart';
 import '../data/music_repository.dart';
 import '../domain/models/search_result.dart';
@@ -11,10 +12,14 @@ enum SearchStatus { idle, loading, loaded, error }
 
 /// Debounced, paginating, provider-aggregating search (spec §5/§38).
 class SearchController extends ChangeNotifier {
-  SearchController({required MusicRepository repository})
-      : _repository = repository;
+  SearchController({
+    required MusicRepository repository,
+    SettingsStore? settings,
+  })  : _repository = repository,
+        _settings = settings;
 
   final MusicRepository _repository;
+  final SettingsStore? _settings;
   final Debouncer _debouncer = Debouncer(delay: const Duration(milliseconds: 320));
 
   SearchStatus status = SearchStatus.idle;
@@ -26,6 +31,8 @@ class SearchController extends ChangeNotifier {
   int _generation = 0;
 
   bool get hasMore => result.tracks.length >= 18;
+
+  String? get _lang => _settings?.preferredLanguagesCsv;
 
   /// Debounced entry point for as-you-type search.
   void onQueryChanged(String value) {
@@ -57,7 +64,12 @@ class SearchController extends ChangeNotifier {
     }
     notifyListeners();
     try {
-      final SearchResult r = await _repository.search(q, offset: 0, limit: 20);
+      final SearchResult r = await _repository.search(
+        q,
+        offset: 0,
+        limit: 20,
+        language: _lang,
+      );
       if (gen != _generation) return; // a newer search superseded this one
       result = r;
       _offset = r.tracks.length;
@@ -75,8 +87,12 @@ class SearchController extends ChangeNotifier {
     loadingMore = true;
     notifyListeners();
     try {
-      final SearchResult more =
-          await _repository.search(query.trim(), offset: _offset, limit: 20);
+      final SearchResult more = await _repository.search(
+        query.trim(),
+        offset: _offset,
+        limit: 20,
+        language: _lang,
+      );
       result = result.merge(more);
       _offset += more.tracks.length;
     } catch (e) {

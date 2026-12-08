@@ -174,7 +174,7 @@ class MediaCard extends StatelessWidget {
     return MediaCard(
       title: album.title,
       subtitle: album.artistNames,
-      imageUrl: album.artworkUrl,
+      imageUrl: Artwork.upgradeUrl(album.artworkUrl),
       fallbackIcon: Icons.album_rounded,
       onTap: onTap,
       onPlay: onPlay,
@@ -190,7 +190,7 @@ class MediaCard extends StatelessWidget {
     return MediaCard(
       title: artist.name,
       subtitle: 'Artist',
-      imageUrl: artist.imageUrl,
+      imageUrl: Artwork.upgradeUrl(artist.imageUrl),
       fallbackIcon: Icons.person_rounded,
       onTap: onTap,
       width: width,
@@ -207,7 +207,7 @@ class MediaCard extends StatelessWidget {
     return MediaCard(
       title: playlist.title,
       subtitle: playlist.trackCount > 0 ? '${playlist.trackCount} songs' : 'Playlist',
-      imageUrl: playlist.artworkUrl,
+      imageUrl: Artwork.upgradeUrl(playlist.artworkUrl),
       fallbackIcon: Icons.queue_music_rounded,
       onTap: onTap,
       onPlay: onPlay,

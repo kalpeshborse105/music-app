@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/storage/settings_store.dart';
 import '../../data/music_repository.dart';
 import '../../domain/models/album.dart';
 import '../../domain/models/artist.dart';
@@ -9,6 +10,7 @@ import '../../state/library_controller.dart';
 import '../services/track_actions.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_spacing.dart';
+import '../widgets/admob_banner_card.dart';
 import '../widgets/app_sheets.dart';
 import '../widgets/artwork.dart';
 import '../widgets/cards.dart';
@@ -16,8 +18,7 @@ import '../widgets/mini_player.dart';
 import '../widgets/state_views.dart';
 import '../widgets/track_tile.dart';
 
-/// Stitch Artist Screen: artwork hero, verified checkmark, albums carousel,
-/// and popular tracks list.
+/// Artist detail — verified tick matches Library search (Icons.verified_rounded).
 class ArtistScreen extends StatefulWidget {
   final Artist artist;
   const ArtistScreen({super.key, required this.artist});
@@ -27,10 +28,51 @@ class ArtistScreen extends StatefulWidget {
 }
 
 class _ArtistScreenState extends State<ArtistScreen> {
-  late final Future<List<Track>> _topTracks =
-      context.read<MusicRepository>().artistTopTracks(widget.artist);
-  late final Future<List<Album>> _albums =
-      context.read<MusicRepository>().artistAlbums(widget.artist);
+  late Future<List<Track>> _topTracks;
+  late Future<List<Album>> _albums;
+  bool _loaded = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_loaded) return;
+    _loaded = true;
+    final String lang = context.read<SettingsStore>().preferredLanguagesCsv;
+    final MusicRepository repo = context.read<MusicRepository>();
+    _topTracks = repo.artistTopTracks(widget.artist, language: lang);
+    _albums = repo.artistAlbums(widget.artist, language: lang);
+  }
+
+  /// Prefer albums attributed to this artist only (no random cross-artist rows).
+  List<Album> _scopedAlbums(List<Album> albums) {
+    final String needle = widget.artist.name.trim().toLowerCase();
+    if (needle.isEmpty) return albums;
+    final List<Album> match = albums.where((Album a) {
+      if (a.artists.isEmpty) return true; // fill name below
+      return a.artists.any(
+        (Artist x) => x.name.toLowerCase().contains(needle) || needle.contains(x.name.toLowerCase()),
+      );
+    }).toList();
+    return match.isNotEmpty ? match : albums;
+  }
+
+  Album _withArtistName(Album album) {
+    if (album.artists.isNotEmpty &&
+        album.artists.first.name.trim().isNotEmpty &&
+        album.artists.first.name.toLowerCase() != 'unknown artist') {
+      return album;
+    }
+    return Album(
+      id: album.id,
+      providerId: album.providerId,
+      providerAlbumId: album.providerAlbumId,
+      title: album.title,
+      artists: <Artist>[widget.artist],
+      artworkUrl: album.artworkUrl,
+      year: album.year,
+      trackCount: album.trackCount,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -50,7 +92,15 @@ class _ArtistScreenState extends State<ArtistScreen> {
       ),
       bottomNavigationBar: const SafeArea(
         top: false,
-        child: MiniPlayer(),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            AdMobBannerCard(
+              margin: EdgeInsets.fromLTRB(12, 0, 12, 4),
+            ),
+            MiniPlayer(),
+          ],
+        ),
       ),
       body: ListView(
         padding: const EdgeInsets.only(bottom: 140),
@@ -59,79 +109,62 @@ class _ArtistScreenState extends State<ArtistScreen> {
             padding: AppSpacing.screen,
             child: Column(
               children: <Widget>[
-                Stack(
-                  alignment: Alignment.center,
-                  children: <Widget>[
-                    Container(
-                      width: 148,
-                      height: 148,
-                      decoration: const BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: AppColors.heroGradient,
-                      ),
-                      child: Center(
-                        child: ClipOval(
-                          child: Artwork(
-                            url: widget.artist.imageUrl,
-                            size: 140,
-                            radius: 70,
-                            fallbackIcon: Icons.person_rounded,
-                          ),
-                        ),
-                      ),
-                    ),
-                    Positioned(
-                      bottom: 6,
-                      right: 6,
-                      child: Container(
-                        padding: const EdgeInsets.all(4),
-                        decoration: BoxDecoration(
-                          color: AppColors.secondary,
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: Theme.of(context).scaffoldBackgroundColor,
-                            width: 2.5,
-                          ),
-                          boxShadow: const <BoxShadow>[
-                            BoxShadow(
-                              color: Colors.black38,
-                              blurRadius: 4,
-                              offset: Offset(0, 2),
-                            ),
-                          ],
-                        ),
-                        child: const Icon(Icons.check, size: 14, color: AppColors.onSecondary),
-                      ),
-                    ),
-                  ],
+                ClipOval(
+                  child: Artwork(
+                    url: widget.artist.imageUrl,
+                    size: 140,
+                    radius: 70,
+                    fallbackIcon: Icons.person_rounded,
+                  ),
                 ),
                 const SizedBox(height: AppSpacing.md),
-                Text(
-                  widget.artist.name,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontFamily: 'Plus Jakarta Sans',
-                    fontSize: 24,
-                    fontWeight: FontWeight.w800,
-                  ),
+                // Same verified pattern as Library → Artists search rows.
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: <Widget>[
+                    Flexible(
+                      child: Text(
+                        widget.artist.name,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontFamily: 'Plus Jakarta Sans',
+                          fontSize: 24,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    const Icon(
+                      Icons.verified_rounded,
+                      size: 20,
+                      color: AppColors.secondary,
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 4),
                 const Text(
                   'Verified Artist',
-                  style: TextStyle(color: AppColors.textSecondaryDark, fontSize: 13),
+                  style: TextStyle(
+                    color: AppColors.textSecondaryDark,
+                    fontSize: 13,
+                  ),
                 ),
                 const SizedBox(height: AppSpacing.md),
                 FilledButton.icon(
                   style: FilledButton.styleFrom(
-                    backgroundColor: following ? AppColors.surfaceContainerHigh : AppColors.primary,
+                    backgroundColor: following
+                        ? AppColors.surfaceContainerHigh
+                        : AppColors.primary,
                     foregroundColor: Colors.white,
                   ),
                   onPressed: () => context
                       .read<LibraryController>()
                       .toggleFollowArtist(widget.artist),
-                  icon: Icon(following
-                      ? Icons.check_rounded
-                      : Icons.person_add_alt_1_rounded),
+                  icon: Icon(
+                    following
+                        ? Icons.check_rounded
+                        : Icons.person_add_alt_1_rounded,
+                  ),
                   label: Text(following ? 'Following' : 'Follow'),
                 ),
               ],
@@ -140,7 +173,9 @@ class _ArtistScreenState extends State<ArtistScreen> {
           FutureBuilder<List<Album>>(
             future: _albums,
             builder: (BuildContext context, AsyncSnapshot<List<Album>> snap) {
-              final albums = snap.data ?? <Album>[];
+              final List<Album> albums = _scopedAlbums(snap.data ?? <Album>[])
+                  .map(_withArtistName)
+                  .toList();
               if (albums.isEmpty) return const SizedBox.shrink();
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -152,7 +187,8 @@ class _ArtistScreenState extends State<ArtistScreen> {
                       scrollDirection: Axis.horizontal,
                       padding: AppSpacing.screen,
                       itemCount: albums.length,
-                      separatorBuilder: (_, __) => const SizedBox(width: AppSpacing.md),
+                      separatorBuilder: (_, __) =>
+                          const SizedBox(width: AppSpacing.md),
                       itemBuilder: (BuildContext c, int i) => MediaCard.forAlbum(
                         album: albums[i],
                         onTap: () => TrackActions.openAlbum(context, albums[i]),
@@ -179,7 +215,7 @@ class _ArtistScreenState extends State<ArtistScreen> {
                   child: MessageView.fromError(snap.error!),
                 );
               }
-              final tracks = snap.data ?? <Track>[];
+              final List<Track> tracks = snap.data ?? <Track>[];
               if (tracks.isEmpty) {
                 return const Padding(
                   padding: EdgeInsets.all(AppSpacing.lg),

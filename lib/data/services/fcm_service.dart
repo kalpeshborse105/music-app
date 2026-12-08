@@ -65,7 +65,32 @@ class FcmService {
       FlutterLocalNotificationsPlugin();
 
   /// Optional callback when user taps a push (target_type / target_id / image).
-  void Function(Map<String, dynamic> data)? onNotificationOpen;
+  void Function(Map<String, dynamic> data)? _onNotificationOpen;
+  Map<String, dynamic>? _pendingOpen;
+
+  set onNotificationOpen(void Function(Map<String, dynamic> data)? cb) {
+    _onNotificationOpen = cb;
+    final Map<String, dynamic>? pending = _pendingOpen;
+    if (cb != null && pending != null) {
+      _pendingOpen = null;
+      // Defer until navigator/shell is up.
+      Future<void>.delayed(const Duration(milliseconds: 800), () {
+        cb(pending);
+      });
+    }
+  }
+
+  void Function(Map<String, dynamic> data)? get onNotificationOpen =>
+      _onNotificationOpen;
+
+  void _emitOpen(Map<String, dynamic> data) {
+    final void Function(Map<String, dynamic> data)? cb = _onNotificationOpen;
+    if (cb == null) {
+      _pendingOpen = data;
+      return;
+    }
+    cb(data);
+  }
 
   Future<void> initialize() async {
     if (kIsWeb || (!Platform.isAndroid && !Platform.isIOS)) return;
@@ -145,7 +170,7 @@ class FcmService {
         try {
           final dynamic decoded = jsonDecode(payload);
           if (decoded is Map) {
-            onNotificationOpen?.call(Map<String, dynamic>.from(decoded));
+            _emitOpen(Map<String, dynamic>.from(decoded));
           }
         } catch (_) {}
       },
@@ -222,7 +247,12 @@ class FcmService {
 
   void _onOpened(RemoteMessage message) {
     final Map<String, dynamic> data = Map<String, dynamic>.from(message.data);
-    onNotificationOpen?.call(data);
+    // Merge notification title into data for deep-link title fallback.
+    final RemoteNotification? n = message.notification;
+    if (n?.title != null && '${data['title'] ?? ''}'.trim().isEmpty) {
+      data['title'] = n!.title;
+    }
+    _emitOpen(data);
   }
 
   Future<void> _registerToken(String token) async {

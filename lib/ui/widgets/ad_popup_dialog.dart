@@ -295,30 +295,6 @@ class AdPopupDialog extends StatelessWidget {
                       alignment: Alignment.bottomCenter,
                       children: <Widget>[
                         _buildPosterImage(ad.imageUrl),
-                        Positioned(
-                          top: 12,
-                          left: 12,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.black.withValues(alpha: 0.72),
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: const Text(
-                              'SPONSORED',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 10,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 0.6,
-                              ),
-                            ),
-                          ),
-                        ),
-
                         // If any text exists, show subtle small banner at the bottom of the poster
                         if (hasTitle || hasSubtitle)
                           Container(

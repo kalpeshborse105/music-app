@@ -29,7 +29,8 @@ class AdMobService {
 
   // ---- Production Unit IDs (Kalpkrut Beats) ----
   static const String _prodAppId = 'ca-app-pub-4362362303618297~5047649758';
-  static const String _prodBannerId = 'ca-app-pub-4362362303618297/5870078159';
+  // Beats Banner_2 (AdMob email / Flutter cookbook unit)
+  static const String _prodBannerId = 'ca-app-pub-4362362303618297/3259355517';
   static const String _prodInterstitialId =
       'ca-app-pub-4362362303618297/3651556033';
 

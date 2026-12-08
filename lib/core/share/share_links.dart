@@ -12,8 +12,19 @@ class ShareLinks {
 
   static String _cleanId(String raw) {
     String id = raw.trim();
+    // Keep full http(s) ids intact (JioSaavn / catalog source URLs).
+    if (id.startsWith('http://') || id.startsWith('https://')) {
+      return Uri.encodeComponent(id);
+    }
+    // Strip provider prefixes: custom_api:album:TOKEN → TOKEN
     if (id.contains(':')) {
-      id = id.split(':').last;
+      final List<String> parts = id.split(':');
+      if (parts.length >= 2 &&
+          !parts.first.contains('/') &&
+          parts.first != 'http' &&
+          parts.first != 'https') {
+        id = parts.last;
+      }
     }
     return Uri.encodeComponent(id);
   }
