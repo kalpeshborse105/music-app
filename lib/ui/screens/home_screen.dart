@@ -66,8 +66,13 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
-  /// Home tab re-tap: scroll to top (no mood/language filters).
+  /// Home tab re-tap / switch-to-Home: vertical top + horizontal shelves to start + refresh.
   void _resetToDefault() {
+    if (!mounted) return;
+    setState(() {
+      // Bump keys so every horizontal shelf ListView rebuilds at offset 0.
+      _shelfEpoch++;
+    });
     _onScrollToTop();
   }
 
@@ -81,6 +86,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool _isLoadingMore = false;
   bool _hasMore = true;
   int _currentOffset = 0;
+  /// Incremented to force horizontal shelves back to the first item.
+  int _shelfEpoch = 0;
 
   @override
   void initState() {
@@ -90,8 +97,21 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _scrollController.addListener(_onScroll);
   }
 
+  AppLifecycleState? _lastLifecycle;
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    final AppLifecycleState? prev = _lastLifecycle;
+    _lastLifecycle = state;
+    // Warm reopen after background: reset Home scroll to top (ideal start).
+    if (state == AppLifecycleState.resumed &&
+        (prev == AppLifecycleState.paused ||
+            prev == AppLifecycleState.hidden ||
+            prev == AppLifecycleState.detached)) {
+      if (_scrollController.hasClients && _scrollController.offset > 0) {
+        _scrollController.jumpTo(0);
+      }
+    }
     if (state != AppLifecycleState.resumed || !_initialized) return;
     final DateTime now = DateTime.now();
     final DateTime? last = _lastResumeCatalogRefreshAt;
@@ -119,11 +139,22 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Future<void> _applyLanguagePreferences() async {
     if (!mounted) return;
+    // Same feel as Home double-tap: top + horizontal shelves reset + refresh.
     setState(() {
+      _shelfEpoch++;
       _infiniteTracks.clear();
       _currentOffset = 0;
       _hasMore = true;
     });
+    if (_scrollController.hasClients) {
+      unawaited(
+        _scrollController.animateTo(
+          0,
+          duration: const Duration(milliseconds: 280),
+          curve: Curves.easeOut,
+        ),
+      );
+    }
     await _silentBackgroundRefresh(reloadTracks: true);
   }
 
@@ -391,24 +422,25 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     ),
                   ),
 
-                  // Admin catalogue shelves
+                  // Admin catalogue shelves (key resets horizontal scroll on Home re-tap)
                   SliverToBoxAdapter(
+                    key: ValueKey<String>('home-catalog-$_shelfEpoch'),
                     child: _buildAdminCatalogSections(context, repo),
                   ),
 
                   // Followed Artists Quick Shelf
                   if (library.followedArtists.isNotEmpty)
                     SliverToBoxAdapter(
+                      key: ValueKey<String>('home-followed-$_shelfEpoch'),
                       child: _buildFollowedArtistsBar(context, library, repo),
                     ),
 
-                  const SliverToBoxAdapter(
-                    child: AdMobBannerCard(),
-                  ),
-
-                  // Infinite scroll songs after catalogue (auto-loads on scroll)
+                  // Fresh releases / trending tracks first — then in-feed banner.
                   SliverToBoxAdapter(
                     child: _buildBottomTrendingBlast(context, playback),
+                  ),
+                  const SliverToBoxAdapter(
+                    child: AdMobBannerCard(),
                   ),
                   const SliverToBoxAdapter(child: SizedBox(height: 28)),
                 ],

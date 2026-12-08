@@ -8,6 +8,7 @@ import '../../domain/models/track.dart';
 import '../services/track_actions.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_spacing.dart';
+import '../widgets/admob_banner_card.dart';
 import '../widgets/app_sheets.dart';
 import '../widgets/artwork.dart';
 import '../widgets/mini_player.dart';
@@ -109,7 +110,15 @@ class _CategoryDetailScreenState extends State<CategoryDetailScreen> {
     return Scaffold(
       bottomNavigationBar: const SafeArea(
         top: false,
-        child: MiniPlayer(),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            AdMobBannerCard(
+              margin: EdgeInsets.fromLTRB(12, 0, 12, 4),
+            ),
+            MiniPlayer(),
+          ],
+        ),
       ),
       body: FutureBuilder<List<Track>>(
         future: _tracksFuture,

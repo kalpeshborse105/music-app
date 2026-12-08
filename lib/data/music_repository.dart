@@ -871,8 +871,9 @@ class MusicRepository {
     return _dedupeCatalogSections(_filterSectionsByPreferredLang(result, lang));
   }
 
-  /// Home language filter: prefs ∪ Browse Languages.
-  /// Prefer DB `language`; keep `all` only for untagged shelves; never rename groups.
+  /// Home language filter: prefs ∪ Browse Languages ∪ live-flexible shelves.
+  /// Keeps every display_group that still has matching-lang albums/playlists/tracks.
+  /// Never renames groups. Multi-lang CSV is OR (hindi ∪ punjabi).
   List<CatalogSection> _filterSectionsByPreferredLang(
     List<CatalogSection> sections,
     String? lang,
@@ -887,7 +888,8 @@ class MusicRepository {
         .where((String s) => s.isNotEmpty && s != 'all')
         .toSet();
     if (wants.isEmpty) return sections;
-    return sections.where((CatalogSection s) {
+
+    bool matches(CatalogSection s) {
       final String g =
           s.displayGroup.trim().toLowerCase().replaceAll('_', ' ');
       if (g == 'browse languages' ||
@@ -896,14 +898,24 @@ class MusicRepository {
           g == 'language') {
         return true;
       }
+      final String st = s.sourceType.trim().toLowerCase();
+      // Live shelves resolve per preferred lang — always keep the group card.
+      if (st == 'new_releases' ||
+          st == 'charts' ||
+          st == 'radio' ||
+          st == 'mix' ||
+          st == 'jiosaavn_mix') {
+        return true;
+      }
       final String rowLang = s.language.trim().toLowerCase();
       if (wants.contains(rowLang)) return true;
-      // Untagged / multilingual shelves still show until DB language is set.
       if (rowLang.isEmpty || rowLang == 'all') return true;
       final String blob =
           '${s.displayTitle} ${s.sourceUrl} ${s.subtitle ?? ''}'.toLowerCase();
       return wants.any((String w) => blob.contains(w));
-    }).toList();
+    }
+
+    return sections.where(matches).toList();
   }
 
   Future<List<CatalogSection>> _getCatalogSectionsRaw({
@@ -1148,8 +1160,20 @@ class MusicRepository {
           mapList = mapList.where((Map<String, dynamic> m) {
             final String rowLang =
                 (m['language'] as String? ?? 'all').toLowerCase();
-            if (rowLang == 'all' || wants.contains(rowLang)) return true;
-            // Title/url soft match (e.g. language tagged "all" but Hindi shelf)
+            if (rowLang.isEmpty ||
+                rowLang == 'all' ||
+                wants.contains(rowLang)) {
+              return true;
+            }
+            final String st =
+                (m['source_type'] as String? ?? '').trim().toLowerCase();
+            if (st == 'new_releases' ||
+                st == 'charts' ||
+                st == 'radio' ||
+                st == 'mix' ||
+                st == 'jiosaavn_mix') {
+              return true;
+            }
             final String blob =
                 '${m['display_title'] ?? ''} ${m['source_url'] ?? ''}'
                     .toLowerCase();

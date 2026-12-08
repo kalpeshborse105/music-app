@@ -62,6 +62,10 @@ class EchoAudioHandler extends BaseAudioHandler with SeekHandler {
   /// True while resolving/loading the intended queue track (before just_audio
   /// reports loading/buffering). Keeps cover/title + spinner in sync with skips.
   bool _loadInFlight = false;
+  /// Resume after call / transient focus loss only if we were playing when it began.
+  /// Cleared by any user pause / stop / dismiss so manual pause never auto-restarts.
+  bool _shouldResumeAfterInterruption = false;
+  double _volumeBeforeDuck = 1.0;
 
   /// The track currently loaded and playing in the audio player.
   Track? get activeTrack => _activeTrack;
@@ -109,16 +113,32 @@ class EchoAudioHandler extends BaseAudioHandler with SeekHandler {
       // Auto-pause on interruptions (calls, other apps) and on noisy routes
       // (headphone unplug / Bluetooth disconnect).
       _noisySub = _session!.becomingNoisyEventStream.listen((_) {
-        pause();
+        // Headphone unplug: pause and never auto-resume.
+        _shouldResumeAfterInterruption = false;
+        unawaited(pause());
       });
       _interruptionSub = _session!.interruptionEventStream.listen((AudioInterruptionEvent e) {
         if (e.begin) {
-          pause();
-        } else if (e.type == AudioInterruptionType.pause ||
-            e.type == AudioInterruptionType.duck) {
-          // Resume only for transient interruptions; ducking already handled.
-          if (e.type == AudioInterruptionType.duck) return;
-          play();
+          if (e.type == AudioInterruptionType.duck) {
+            // Other app video/music: lower volume, keep our play state.
+            _volumeBeforeDuck = _player.volume;
+            unawaited(_player.setVolume((_volumeBeforeDuck * 0.35).clamp(0.05, 1.0)));
+            return;
+          }
+          // Call / hard focus loss: pause, resume later only if we were playing.
+          _shouldResumeAfterInterruption = _player.playing;
+          if (_player.playing) {
+            unawaited(_pauseForInterruption());
+          }
+        } else {
+          if (e.type == AudioInterruptionType.duck) {
+            unawaited(_player.setVolume(_volumeBeforeDuck <= 0 ? 1.0 : _volumeBeforeDuck));
+            return;
+          }
+          if (_shouldResumeAfterInterruption) {
+            _shouldResumeAfterInterruption = false;
+            unawaited(play());
+          }
         }
       });
     } catch (e) {
@@ -431,6 +451,8 @@ class EchoAudioHandler extends BaseAudioHandler with SeekHandler {
   // ---------------------------------------------------------------------------
   @override
   Future<void> play() async {
+    // Explicit user/system play cancels a prior "don't resume" hold only when
+    // starting audio again intentionally.
     final Track? t = queueModel.current;
     if (t == null) return;
     final bool needsLoad = _player.audioSource == null ||
@@ -446,11 +468,20 @@ class EchoAudioHandler extends BaseAudioHandler with SeekHandler {
     _broadcastState();
   }
 
+  /// User / UI pause — never auto-resume after a later call ends.
   @override
   Future<void> pause() async {
+    _shouldResumeAfterInterruption = false;
     await _player.pause();
     _broadcastState();
     await onTrackEnded?.call(_activeTrack ?? queueModel.current ?? _empty, false);
+    _schedulePersist();
+  }
+
+  /// System interruption pause — keeps [_shouldResumeAfterInterruption] as set by caller.
+  Future<void> _pauseForInterruption() async {
+    await _player.pause();
+    _broadcastState();
     _schedulePersist();
   }
 
@@ -515,6 +546,7 @@ class EchoAudioHandler extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> stop() async {
+    _shouldResumeAfterInterruption = false;
     _loadGeneration++;
     _activeTrack = null;
     _loadInFlight = false;

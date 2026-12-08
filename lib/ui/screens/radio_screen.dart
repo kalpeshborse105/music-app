@@ -21,7 +21,7 @@ class RadioScreen extends StatefulWidget {
 class _RadioScreenState extends State<RadioScreen> {
   List<RadioStation> _all = RadioStation.stations;
   /// Default All so every station shows (Popular / AIR are filters).
-  String _tier = 'all'; // private | government | all
+  String _tier = 'private'; // default Popular (private) | government | all
   String _state = 'all';
   String _district = 'all';
   String _query = '';

@@ -212,14 +212,27 @@ class PlaybackController extends ChangeNotifier {
     _isMiniPlayerDismissed = false;
     return _handler.play();
   }
+
   Future<void> pause() => _handler.pause();
 
+  bool _toggleBusy = false;
+
   Future<void> togglePlayPause() async {
-    if (_snapshot.track == null) return;
-    if (_snapshot.playing) {
-      await _handler.pause();
-    } else {
-      await _handler.play();
+    if (_snapshot.track == null || _toggleBusy) return;
+    _toggleBusy = true;
+    try {
+      // Prefer live snapshot; treat buffering+loading as "playing" so first
+      // tap pauses instead of issuing a second play (double-tap glitch).
+      final bool treatAsPlaying =
+          _snapshot.playing || _snapshot.isBuffering;
+      if (treatAsPlaying) {
+        await _handler.pause();
+      } else {
+        _isMiniPlayerDismissed = false;
+        await _handler.play();
+      }
+    } finally {
+      _toggleBusy = false;
     }
   }
 

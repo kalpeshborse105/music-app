@@ -103,9 +103,17 @@ class _LanguagePreferenceSheetState extends State<LanguagePreferenceSheet> {
       } catch (_) {}
     }
 
-    // Instant Home refresh for selected languages — no manual pull.
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Languages saved — refreshing Home…'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+      Navigator.of(context).pop();
+    }
+    // Same as Home double-tap: scroll top + refresh for new language prefs.
     HomeScreen.applyLanguagePreferences();
-    if (mounted) Navigator.of(context).pop();
   }
 
   @override

@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:flutter/material.dart' hide SearchController;
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -168,16 +170,15 @@ class _AppShellState extends State<AppShell> {
       );
     }
 
-    // Mobile Navigation Shell
+    // Mobile Navigation Shell — Instagram-style floating glass pill nav.
     final Widget mobileScaffold = Scaffold(
-      extendBody: false,
+      extendBody: true,
       body: IndexedStack(index: _index, children: _pages),
       bottomNavigationBar: SafeArea(
         top: false,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            // Pathshala-style sticky banner just above mini-player.
             const AdMobBannerCard(
               margin: EdgeInsets.fromLTRB(
                 AppSpacing.md,
@@ -187,44 +188,12 @@ class _AppShellState extends State<AppShell> {
               ),
             ),
             const MiniPlayer(),
-            Container(
-              decoration: BoxDecoration(
-                color: (isDark ? AppColors.darkBg : AppColors.lightNavSurface).withValues(alpha: 0.94),
-                border: Border(
-                  top: BorderSide(
-                    color: isDark ? AppColors.borderSubtle : AppColors.lightBorder,
-                    width: 0.8,
-                  ),
-                ),
-              ),
-              child: NavigationBar(
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 4, 18, 10),
+              child: _GlassPillNavBar(
                 selectedIndex: _index,
-                onDestinationSelected: _onDestinationSelected,
-                height: 64,
-                elevation: 0,
-                backgroundColor: Colors.transparent,
-                destinations: const <NavigationDestination>[
-                  NavigationDestination(
-                    icon: Icon(Icons.home_outlined),
-                    selectedIcon: Icon(Icons.home_rounded),
-                    label: 'Home',
-                  ),
-                  NavigationDestination(
-                    icon: Icon(Icons.library_music_outlined),
-                    selectedIcon: Icon(Icons.library_music_rounded),
-                    label: 'Library',
-                  ),
-                  NavigationDestination(
-                    icon: Icon(Icons.radio_outlined),
-                    selectedIcon: Icon(Icons.radio_rounded),
-                    label: 'Radio',
-                  ),
-                  NavigationDestination(
-                    icon: Icon(Icons.person_outline_rounded),
-                    selectedIcon: Icon(Icons.person_rounded),
-                    label: 'Profile',
-                  ),
-                ],
+                isDark: isDark,
+                onSelected: _onDestinationSelected,
               ),
             ),
           ],
@@ -265,6 +234,107 @@ class _AppShellState extends State<AppShell> {
         }
       },
       child: mobileScaffold,
+    );
+  }
+}
+
+/// Floating frosted-glass pill bottom nav (Instagram-style).
+class _GlassPillNavBar extends StatelessWidget {
+  const _GlassPillNavBar({
+    required this.selectedIndex,
+    required this.isDark,
+    required this.onSelected,
+  });
+
+  final int selectedIndex;
+  final bool isDark;
+  final ValueChanged<int> onSelected;
+
+  static const List<({IconData icon, IconData selected, String label})> _items =
+      <({IconData icon, IconData selected, String label})>[
+    (icon: Icons.home_outlined, selected: Icons.home_rounded, label: 'Home'),
+    (
+      icon: Icons.library_music_outlined,
+      selected: Icons.library_music_rounded,
+      label: 'Library',
+    ),
+    (icon: Icons.radio_outlined, selected: Icons.radio_rounded, label: 'Radio'),
+    (
+      icon: Icons.person_outline_rounded,
+      selected: Icons.person_rounded,
+      label: 'Profile',
+    ),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final Color glassFill = isDark
+        ? Colors.white.withValues(alpha: 0.10)
+        : Colors.white.withValues(alpha: 0.72);
+    final Color glassBorder = isDark
+        ? Colors.white.withValues(alpha: 0.18)
+        : Colors.white.withValues(alpha: 0.85);
+    final Color active = isDark ? Colors.white : Colors.black;
+    final Color inactive = isDark
+        ? Colors.white.withValues(alpha: 0.55)
+        : Colors.black.withValues(alpha: 0.45);
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(28),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: glassFill,
+            borderRadius: BorderRadius.circular(28),
+            border: Border.all(color: glassBorder, width: 1),
+            boxShadow: <BoxShadow>[
+              BoxShadow(
+                color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.12),
+                blurRadius: 18,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
+          child: SizedBox(
+            height: 58,
+            child: Row(
+              children: <Widget>[
+                for (int i = 0; i < _items.length; i++)
+                  Expanded(
+                    child: InkWell(
+                      onTap: () => onSelected(i),
+                      customBorder: const CircleBorder(),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: <Widget>[
+                          Icon(
+                            selectedIndex == i
+                                ? _items[i].selected
+                                : _items[i].icon,
+                            size: 24,
+                            color: selectedIndex == i ? active : inactive,
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            _items[i].label,
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: selectedIndex == i
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                              color: selectedIndex == i ? active : inactive,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

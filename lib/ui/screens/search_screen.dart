@@ -8,6 +8,7 @@ import '../../state/search_controller.dart';
 import '../services/track_actions.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_spacing.dart';
+import '../widgets/admob_banner_card.dart';
 import '../widgets/app_sheets.dart';
 import '../widgets/cards.dart';
 import '../widgets/glass_card.dart';
@@ -396,6 +397,8 @@ class _SearchScreenState extends State<SearchScreen> {
             },
           ),
         ),
+        const AdMobBannerCard(),
+        const SizedBox(height: 24),
       ],
     );
   }
@@ -494,6 +497,9 @@ class _SearchScreenState extends State<SearchScreen> {
             padding: EdgeInsets.all(AppSpacing.lg),
             child: Center(child: CircularProgressIndicator()),
           ),
+
+        const AdMobBannerCard(),
+        const SizedBox(height: 24),
       ],
     );
   }

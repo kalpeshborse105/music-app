@@ -82,24 +82,24 @@ class TrackListScreen extends StatelessWidget {
                   child: Builder(
                     builder: (BuildContext ctx) {
                       final int mid = tracks.length ~/ 2;
-                      final int extra = tracks.length >= 4 ? 1 : 0;
+                      final bool showMidAdmin = tracks.length >= 4;
+                      // +1 mid admin slot (optional) +1 end AdMob banner
+                      final int extra = (showMidAdmin ? 1 : 0) + 1;
+                      final int endIndex = tracks.length + (showMidAdmin ? 1 : 0);
                       return ListView.builder(
                         padding: const EdgeInsets.only(bottom: 96),
                         itemCount: tracks.length + extra,
                         itemBuilder: (BuildContext c, int i) {
-                          if (extra == 1 && i == mid) {
-                            return const Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: <Widget>[
-                                InlineAdSlot(
-                                  placement: Advertisement.placementPlaylistMid,
-                                ),
-                                AdMobBannerCard(),
-                              ],
+                          if (showMidAdmin && i == mid) {
+                            return const InlineAdSlot(
+                              placement: Advertisement.placementPlaylistMid,
                             );
                           }
+                          if (i == endIndex) {
+                            return const AdMobBannerCard();
+                          }
                           final int trackIndex =
-                              (extra == 1 && i > mid) ? i - 1 : i;
+                              (showMidAdmin && i > mid) ? i - 1 : i;
                           final Track t = tracks[trackIndex];
                           final bool isCur = pc.currentTrack?.id == t.id;
                           return TrackTile(
@@ -239,23 +239,24 @@ class PlaylistDetailScreen extends StatelessWidget {
           : Builder(
               builder: (BuildContext ctx) {
                 final int mid = playlist.tracks.length ~/ 2;
-                final int extra = playlist.tracks.length >= 4 ? 1 : 0;
+                final bool showMidAdmin = playlist.tracks.length >= 4;
+                final int extra = (showMidAdmin ? 1 : 0) + 1;
+                final int endIndex =
+                    playlist.tracks.length + (showMidAdmin ? 1 : 0);
                 return ListView.builder(
                   padding: const EdgeInsets.only(bottom: 96),
                   itemCount: playlist.tracks.length + extra,
                   itemBuilder: (BuildContext c, int i) {
-                    if (extra == 1 && i == mid) {
-                      return const Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[
-                          InlineAdSlot(
-                            placement: Advertisement.placementPlaylistMid,
-                          ),
-                          AdMobBannerCard(),
-                        ],
+                    if (showMidAdmin && i == mid) {
+                      return const InlineAdSlot(
+                        placement: Advertisement.placementPlaylistMid,
                       );
                     }
-                    final int trackIndex = (extra == 1 && i > mid) ? i - 1 : i;
+                    if (i == endIndex) {
+                      return const AdMobBannerCard();
+                    }
+                    final int trackIndex =
+                        (showMidAdmin && i > mid) ? i - 1 : i;
                     final Track t = playlist.tracks[trackIndex];
                     final bool isCur = pc.currentTrack?.id == t.id;
                     return TrackTile(

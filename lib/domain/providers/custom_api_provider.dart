@@ -989,11 +989,14 @@ class CustomApiProvider extends BaseMusicProvider {
               final String art = _hiResArt(
                 m['image']?.toString() ?? m['artwork_url']?.toString(),
               );
-              final String subtitleArtist = (m['subtitle'] ?? m['artist'] ?? artistLabel)
+              // Prefer page artist name so cards never show "Unknown artist".
+              final String subtitleArtist = (m['subtitle'] ?? m['artist'] ?? '')
                   .toString()
                   .trim();
-              final String albumArtist =
-                  subtitleArtist.isNotEmpty ? subtitleArtist : artistLabel;
+              final String albumArtist = (subtitleArtist.isNotEmpty &&
+                      subtitleArtist.toLowerCase() != 'unknown artist')
+                  ? subtitleArtist
+                  : artistLabel;
               return Album(
                 id: 'custom_api:album:${m['id'] ?? ''}',
                 providerId: id,
@@ -1004,7 +1007,7 @@ class CustomApiProvider extends BaseMusicProvider {
                     id: 'custom_api:artist:$albumArtist',
                     providerId: id,
                     providerArtistId: albumArtist,
-                    name: albumArtist,
+                    name: albumArtist.isNotEmpty ? albumArtist : 'Artist',
                   ),
                 ],
                 artworkUrl: art.isEmpty ? null : art,

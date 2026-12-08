@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -31,6 +33,7 @@ class _ArtistScreenState extends State<ArtistScreen> {
   late Future<List<Track>> _topTracks;
   late Future<List<Album>> _albums;
   bool _loaded = false;
+  String? _resolvedImageUrl;
 
   @override
   void didChangeDependencies() {
@@ -41,6 +44,32 @@ class _ArtistScreenState extends State<ArtistScreen> {
     final MusicRepository repo = context.read<MusicRepository>();
     _topTracks = repo.artistTopTracks(widget.artist, language: lang);
     _albums = repo.artistAlbums(widget.artist, language: lang);
+    _resolvedImageUrl = widget.artist.imageUrl;
+    // Fill missing artist cover from API / top-track art.
+    if (_resolvedImageUrl == null || _resolvedImageUrl!.trim().isEmpty) {
+      unawaited(_enrichArtistImage(repo));
+    }
+  }
+
+  Future<void> _enrichArtistImage(MusicRepository repo) async {
+    try {
+      final Artist full = await repo.getArtist(widget.artist);
+      final String? fromApi = full.imageUrl;
+      if (fromApi != null && fromApi.trim().isNotEmpty && mounted) {
+        setState(() => _resolvedImageUrl = fromApi);
+        return;
+      }
+    } catch (_) {}
+    try {
+      final List<Track> tracks = await _topTracks;
+      for (final Track t in tracks) {
+        final String? art = t.artworkUrl;
+        if (art != null && art.trim().isNotEmpty) {
+          if (mounted) setState(() => _resolvedImageUrl = art);
+          return;
+        }
+      }
+    } catch (_) {}
   }
 
   /// Prefer albums attributed to this artist only (no random cross-artist rows).
@@ -109,13 +138,27 @@ class _ArtistScreenState extends State<ArtistScreen> {
             padding: AppSpacing.screen,
             child: Column(
               children: <Widget>[
-                ClipOval(
-                  child: Artwork(
-                    url: widget.artist.imageUrl,
-                    size: 140,
-                    radius: 70,
-                    fallbackIcon: Icons.person_rounded,
-                  ),
+                Stack(
+                  clipBehavior: Clip.none,
+                  children: <Widget>[
+                    ClipOval(
+                      child: Artwork(
+                        url: _resolvedImageUrl ?? widget.artist.imageUrl,
+                        size: 140,
+                        radius: 70,
+                        fallbackIcon: Icons.person_rounded,
+                      ),
+                    ),
+                    const Positioned(
+                      right: 4,
+                      bottom: 4,
+                      child: Icon(
+                        Icons.verified_rounded,
+                        size: 26,
+                        color: Color(0xFF4FC3F7),
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: AppSpacing.md),
                 // Same verified pattern as Library → Artists search rows.

@@ -78,9 +78,16 @@ class AdMobService {
         return;
       }
       final InitializationStatus status = await MobileAds.instance.initialize();
+      // Mute all AdMob creatives (incl. video) so ads never hijack track audio.
+      try {
+        MobileAds.instance.setAppMuted(true);
+        MobileAds.instance.setAppVolume(0.0);
+      } catch (e) {
+        Logger.warn('AdMob mute defaults failed', error: e);
+      }
       _initialized = true;
       Logger.info(
-        'Google Mobile Ads SDK initialized: '
+        'Google Mobile Ads SDK initialized (ads muted): '
         '${status.adapterStatuses.keys.join(", ")}',
       );
       loadInterstitialAd();

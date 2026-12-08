@@ -45,7 +45,8 @@ class LibraryScreen extends StatefulWidget {
   State<LibraryScreen> createState() => _LibraryScreenState();
 }
 
-class _LibraryScreenState extends State<LibraryScreen> {
+class _LibraryScreenState extends State<LibraryScreen>
+    with WidgetsBindingObserver {
   String _selectedFilter = 'All';
   String _currentSort = 'Recently Added';
   bool _isGridView = false;
@@ -53,6 +54,21 @@ class _LibraryScreenState extends State<LibraryScreen> {
   final ScrollController _scrollController = ScrollController();
   List<Map<String, dynamic>> _dynamicCategories = <Map<String, dynamic>>[];
   bool _loadingCategories = false;
+  AppLifecycleState? _lastLifecycle;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final AppLifecycleState? prev = _lastLifecycle;
+    _lastLifecycle = state;
+    if (state == AppLifecycleState.resumed &&
+        (prev == AppLifecycleState.paused ||
+            prev == AppLifecycleState.hidden ||
+            prev == AppLifecycleState.detached)) {
+      if (_scrollController.hasClients && _scrollController.offset > 0) {
+        _scrollController.jumpTo(0);
+      }
+    }
+  }
 
   void _resetToDefault() {
     setState(() {
@@ -280,7 +296,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       providerAlbumId: 'animal',
       title: 'Animal',
       artists: <Artist>[Artist(id: 'a1', providerId: 'custom_api', providerArtistId: 'a1', name: 'Manan Bhardwaj, Vishal Mishra')],
-      artworkUrl: 'https://c.saavncdn.com/092/Animal-Hindi-2023-20231124191036-500x500.jpg',
+      artworkUrl: 'https://c.saavncdn.com/092/ANIMAL-Hindi-2023-20260724191152-500x500.jpg',
       year: 2023,
       trackCount: 8,
     ),
@@ -290,7 +306,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       providerAlbumId: 'jawan',
       title: 'Jawan',
       artists: <Artist>[Artist(id: 'a2', providerId: 'custom_api', providerArtistId: 'a2', name: 'Anirudh Ravichander')],
-      artworkUrl: 'https://c.saavncdn.com/026/Jawan-Hindi-2023-20230905141019-500x500.jpg',
+      artworkUrl: 'https://c.saavncdn.com/047/Jawan-Hindi-2023-20230921190854-500x500.jpg',
       year: 2023,
       trackCount: 7,
     ),
@@ -300,7 +316,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       providerAlbumId: 'kabir_singh',
       title: 'Kabir Singh',
       artists: <Artist>[Artist(id: 'a3', providerId: 'custom_api', providerArtistId: 'a3', name: 'Sachet-Parampara, Mithoon')],
-      artworkUrl: 'https://c.saavncdn.com/408/Kabir-Singh-Hindi-2019-20240409140417-500x500.jpg',
+      artworkUrl: 'https://c.saavncdn.com/807/Kabir-Singh-Hindi-2019-20240131131003-500x500.jpg',
       year: 2019,
       trackCount: 9,
     ),
@@ -310,7 +326,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       providerAlbumId: 'aashiqui2',
       title: 'Aashiqui 2',
       artists: <Artist>[Artist(id: 'a4', providerId: 'custom_api', providerArtistId: 'a4', name: 'Mithoon, Ankit Tiwari')],
-      artworkUrl: 'https://c.saavncdn.com/452/Aashiqui-2-Hindi-2013-500x500.jpg',
+      artworkUrl: 'https://c.saavncdn.com/430/Aashiqui-2-Hindi-2013-500x500.jpg',
       year: 2013,
       trackCount: 11,
     ),
@@ -320,7 +336,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       providerAlbumId: 'brahmastra',
       title: 'Brahmāstra',
       artists: <Artist>[Artist(id: 'a5', providerId: 'custom_api', providerArtistId: 'a5', name: 'Pritam')],
-      artworkUrl: 'https://c.saavncdn.com/514/Brahmastra-Original-Motion-Picture-Soundtrack-Hindi-2022-20221006155913-500x500.jpg',
+      artworkUrl: 'https://c.saavncdn.com/871/Brahmastra-Original-Motion-Picture-Soundtrack-Hindi-2022-20221006155213-500x500.jpg',
       year: 2022,
       trackCount: 10,
     ),
@@ -330,7 +346,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       providerAlbumId: 'rockstar',
       title: 'Rockstar',
       artists: <Artist>[Artist(id: 'a6', providerId: 'custom_api', providerArtistId: 'a6', name: 'A.R. Rahman')],
-      artworkUrl: 'https://c.saavncdn.com/391/Rockstar-Hindi-2011-20221212033008-500x500.jpg',
+      artworkUrl: 'https://c.saavncdn.com/408/Rockstar-Hindi-2011-20221212023139-500x500.jpg',
       year: 2011,
       trackCount: 14,
     ),
@@ -396,6 +412,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   void initState() {
     super.initState();
     LibraryScreen._activeState = this;
+    WidgetsBinding.instance.addObserver(this);
     _scrollController.addListener(_onScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadDynamicCategories());
   }
@@ -430,6 +447,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    if (LibraryScreen._activeState == this) {
+      LibraryScreen._activeState = null;
+    }
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     _searchController.dispose();
@@ -1272,18 +1293,13 @@ class _LibraryScreenState extends State<LibraryScreen> {
       );
     }
 
-    // Admin mid-library ad (hidden when inactive) + AdMob banner (collapses if no fill)
+    // Admin mid-library ad (hidden when inactive). AdMob banner sits at list end.
     if (_selectedFilter == 'All') {
       slivers.add(
         const SliverToBoxAdapter(
           child: InlineAdSlot(
             placement: Advertisement.placementLibraryMid,
           ),
-        ),
-      );
-      slivers.add(
-        const SliverToBoxAdapter(
-          child: AdMobBannerCard(),
         ),
       );
     }
@@ -1622,10 +1638,23 @@ class _LibraryScreenState extends State<LibraryScreen> {
               childAspectRatio: 0.78,
             ),
             delegate: SliverChildBuilderDelegate(
-              (BuildContext c, int i) => MediaCard.forAlbum(
-                album: _curatedIndianAlbums[i],
-                onTap: () => TrackActions.openAlbum(context, _curatedIndianAlbums[i]),
-              ),
+              (BuildContext c, int i) {
+                return LayoutBuilder(
+                  builder: (BuildContext ctx, BoxConstraints constraints) {
+                    final double w = constraints.maxWidth.isFinite
+                        ? constraints.maxWidth
+                        : 144;
+                    return MediaCard.forAlbum(
+                      album: _curatedIndianAlbums[i],
+                      width: w,
+                      onTap: () => TrackActions.openAlbum(
+                        context,
+                        _curatedIndianAlbums[i],
+                      ),
+                    );
+                  },
+                );
+              },
               childCount: _curatedIndianAlbums.length,
             ),
           ),
@@ -1843,6 +1872,16 @@ class _LibraryScreenState extends State<LibraryScreen> {
         sliver: _buildCollectionsList(library),
       ),
     );
+
+    // End-of-library AdMob banner (above mini-player padding).
+    if (_selectedFilter == 'All') {
+      slivers.add(
+        const SliverToBoxAdapter(
+          child: AdMobBannerCard(),
+        ),
+      );
+      slivers.add(const SliverToBoxAdapter(child: SizedBox(height: 24)));
+    }
 
     return slivers;
   }
