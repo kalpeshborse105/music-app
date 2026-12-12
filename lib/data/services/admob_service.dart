@@ -6,6 +6,24 @@ import 'package:google_mobile_ads/google_mobile_ads.dart';
 
 import '../../core/utils/logger.dart';
 
+/// Which production banner unit to request.
+enum AdBannerPlacement {
+  /// Persistent shell above mini-player — Beats Banner_2.
+  shell,
+
+  /// Full player below cover — beats_banner_home.
+  player,
+}
+
+/// Which production native unit to request.
+enum AdNativePlacement {
+  /// Home mid-feed — beats_native_home.
+  home,
+
+  /// Playlist / track list mid — native_playlist_list.
+  playlist,
+}
+
 /// Central Google AdMob manager for Kalpkrut Beats.
 ///
 /// Debug/profile builds always use Google sample test units.
@@ -15,30 +33,36 @@ class AdMobService {
   static final AdMobService instance = AdMobService._();
 
   bool _initialized = false;
-  bool _initializing = false;
+  Future<void>? _initFuture;
 
   static const bool _isRelease = kReleaseMode;
 
   /// While AdMob payment / account verify is pending, build with:
   /// `--dart-define=ADMOB_TEST=true` to confirm fill using Google sample units.
-  /// Play Store AAB must ship with this OFF (production unit IDs).
   static const bool _forceTestAds = bool.fromEnvironment(
     'ADMOB_TEST',
     defaultValue: false,
   );
 
-  // ---- Production Unit IDs (Kalpkrut Beats) ----
+  // ---- Production Unit IDs (Kalpkrut Beats) — docs/ADMOB_UNITS_SETUP.md ----
   static const String _prodAppId = 'ca-app-pub-4362362303618297~5047649758';
-  // Beats Banner_2 (AdMob email / Flutter cookbook unit)
-  static const String _prodBannerId = 'ca-app-pub-4362362303618297/3259355517';
+  static const String _prodBannerShellId =
+      'ca-app-pub-4362362303618297/3259355517';
+  static const String _prodBannerHomeId =
+      'ca-app-pub-4362362303618297/5870078159';
   static const String _prodInterstitialId =
       'ca-app-pub-4362362303618297/3651556033';
+  /// beats_native_home — Home mid-feed.
+  static const String _prodNativeHomeId =
+      'ca-app-pub-4362362303618297/6245800878';
+  /// native_playlist_list — track/playlist lists.
+  static const String _prodNativePlaylistId =
+      'ca-app-pub-4362362303618297/2185874587';
 
-  // ---- Google Official Test Unit IDs ----
-  // Banner adaptive test unit (beats_banner_home development).
   static const String _testBannerId = 'ca-app-pub-3940256099942544/9214589741';
   static const String _testInterstitialId =
       'ca-app-pub-3940256099942544/1033173712';
+  static const String _testNativeId = 'ca-app-pub-3940256099942544/2247696110';
 
   static const Duration _interstitialCooldown = Duration(minutes: 8);
 
@@ -47,43 +71,107 @@ class AdMobService {
   DateTime? _lastInterstitialShownAt;
   bool _interstitialShownThisSession = false;
 
+  /// When true, shell banner should unload so only the player banner is active.
+  final ValueNotifier<bool> playerRouteOpen = ValueNotifier<bool>(false);
+
+  /// Depth of modal sheets / dialogs. Android AdMob PlatformViews punch through
+  /// Flutter overlays — dispose all banners while depth > 0.
+  final ValueNotifier<int> modalOverlayDepth = ValueNotifier<int>(0);
+
+  bool get bannersBlockedByOverlay => modalOverlayDepth.value > 0;
+
+  void pushModalOverlay() {
+    modalOverlayDepth.value = modalOverlayDepth.value + 1;
+  }
+
+  void popModalOverlay() {
+    if (modalOverlayDepth.value > 0) {
+      modalOverlayDepth.value = modalOverlayDepth.value - 1;
+    }
+  }
+
+  /// Run a modal and keep banners hidden for its full lifetime (incl. errors).
+  Future<T?> runWithBannerOverlayGuard<T>(Future<T?> Function() open) async {
+    pushModalOverlay();
+    try {
+      return await open();
+    } finally {
+      popModalOverlay();
+    }
+  }
+
   String get appId => _prodAppId;
 
   bool get usingTestAdUnits => _forceTestAds || !_isRelease;
-
-  String get bannerAdUnitId {
-    if (kIsWeb || !Platform.isAndroid) return '';
-    return usingTestAdUnits ? _testBannerId : _prodBannerId;
-  }
-
-  String get interstitialAdUnitId {
-    if (kIsWeb || !Platform.isAndroid) return '';
-    return usingTestAdUnits ? _testInterstitialId : _prodInterstitialId;
-  }
 
   bool get isSupported => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
 
   bool get isInitialized => _initialized;
 
-  /// Privacy / consent (UMP) then one-time Mobile Ads SDK init.
-  Future<void> initialize() async {
-    if (!isSupported || _initialized || _initializing) return;
-    _initializing = true;
+  String nativeAdUnitIdFor(AdNativePlacement placement) {
+    if (!isSupported) return '';
+    if (usingTestAdUnits) return _testNativeId;
+    switch (placement) {
+      case AdNativePlacement.home:
+        return _prodNativeHomeId;
+      case AdNativePlacement.playlist:
+        return _prodNativePlaylistId;
+    }
+  }
+
+  String get nativeHomeAdUnitId =>
+      nativeAdUnitIdFor(AdNativePlacement.home);
+
+  String get nativePlaylistAdUnitId =>
+      nativeAdUnitIdFor(AdNativePlacement.playlist);
+
+  String bannerAdUnitIdFor(AdBannerPlacement placement) {
+    if (!isSupported) return '';
+    if (usingTestAdUnits) return _testBannerId;
+    switch (placement) {
+      case AdBannerPlacement.shell:
+        return _prodBannerShellId;
+      case AdBannerPlacement.player:
+        return _prodBannerHomeId;
+    }
+  }
+
+  /// Back-compat: shell unit.
+  String get bannerAdUnitId => bannerAdUnitIdFor(AdBannerPlacement.shell);
+
+  String get interstitialAdUnitId {
+    if (!isSupported) return '';
+    return usingTestAdUnits ? _testInterstitialId : _prodInterstitialId;
+  }
+
+  /// One shared init Future — concurrent callers all await the same operation.
+  Future<void> initialize() {
+    if (!isSupported) return Future<void>.value();
+    if (_initialized) return Future<void>.value();
+    return _initFuture ??= _doInitialize();
+  }
+
+  Future<void> _doInitialize() async {
     try {
       await _gatherConsentIfNeeded();
       final bool canRequestAds =
           await ConsentInformation.instance.canRequestAds();
       if (!canRequestAds) {
-        Logger.warn('AdMob init deferred: consent does not allow ad requests yet');
+        Logger.warn(
+          'AdMob init deferred: consent does not allow ad requests yet',
+        );
+        // Allow a later retry after consent changes.
+        _initFuture = null;
         return;
       }
       final InitializationStatus status = await MobileAds.instance.initialize();
-      // Mute all AdMob creatives (incl. video) so ads never hijack track audio.
+      // Mute *ad* audio only (video/banner creatives). just_audio music volume
+      // is independent — this does not pause or seek playback.
       try {
-        MobileAds.instance.setAppMuted(true);
-        MobileAds.instance.setAppVolume(0.0);
+        await MobileAds.instance.setAppMuted(true);
+        await MobileAds.instance.setAppVolume(0.0);
       } catch (e) {
-        Logger.warn('AdMob mute defaults failed', error: e);
+        Logger.warn('AdMob mute defaults skipped', error: e);
       }
       _initialized = true;
       Logger.info(
@@ -93,8 +181,8 @@ class AdMobService {
       loadInterstitialAd();
     } catch (e) {
       Logger.warn('Failed to initialize Google Mobile Ads SDK', error: e);
-    } finally {
-      _initializing = false;
+      _initFuture = null; // allow retry
+      rethrow;
     }
   }
 
@@ -127,7 +215,6 @@ class AdMobService {
     );
   }
 
-  /// Preloads an interstitial for a later natural transition.
   void loadInterstitialAd() {
     if (!isSupported ||
         !_initialized ||
@@ -166,14 +253,15 @@ class AdMobService {
     );
   }
 
-  /// Shows a preloaded interstitial only at a suitable natural transition.
-  ///
-  /// Never call while audio/radio is actively playing. Frequency-capped so
-  /// it does not fire on every navigation.
+  /// Never call while audio/radio is actively playing.
   bool maybeShowInterstitialAtNaturalTransition({
     required bool audioIsPlaying,
   }) {
     if (audioIsPlaying) return false;
+    if (!_initialized) {
+      unawaited(initialize());
+      return false;
+    }
     if (_interstitialAd == null) {
       loadInterstitialAd();
       return false;

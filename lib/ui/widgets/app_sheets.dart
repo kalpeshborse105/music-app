@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/utils/app_messenger.dart';
+import '../../data/services/admob_service.dart';
 import '../../domain/models/track.dart';
 import '../../domain/playback/playback_controller.dart';
 import '../../state/downloads_controller.dart';
 import '../../state/library_controller.dart';
+import '../layout/shell_bottom_inset.dart';
 import '../screens/lyrics_screen.dart';
 import '../services/track_actions.dart';
 import '../theme/app_colors.dart';
@@ -21,7 +23,8 @@ Future<void> showTrackActionsSheet(BuildContext context, Track track) async {
   final bool downloaded = downloads.isDownloaded(track.id);
   final bool canDownload = downloads.canDownload(track);
 
-  await showModalBottomSheet<void>(
+  await AdMobService.instance.runWithBannerOverlayGuard(() {
+    return showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
     builder: (BuildContext ctx) {
@@ -191,6 +194,7 @@ Future<void> showTrackActionsSheet(BuildContext context, Track track) async {
       );
     },
   );
+  });
 }
 
 class _SheetAction extends StatelessWidget {
@@ -219,7 +223,8 @@ class _SheetAction extends StatelessWidget {
 /// Returns the playlist title on success, otherwise null.
 Future<String?> showAddToPlaylistSheet(BuildContext context, Track track) async {
   final LibraryController library = context.read<LibraryController>();
-  return showModalBottomSheet<String>(
+  return AdMobService.instance.runWithBannerOverlayGuard(() {
+    return showModalBottomSheet<String>(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
@@ -289,110 +294,138 @@ Future<String?> showAddToPlaylistSheet(BuildContext context, Track track) async 
       );
     },
   );
+  });
 }
 
 /// The playback queue, with reorder / remove / jump (spec §8).
 Future<void> showQueueSheet(BuildContext context) async {
-  await showModalBottomSheet<void>(
-    context: context,
-    showDragHandle: true,
-    isScrollControlled: true,
-    builder: (BuildContext ctx) {
-      return Consumer<PlaybackController>(
-        builder: (BuildContext c, PlaybackController pb, Widget? _) {
-          final List<Track> queue = pb.queue.tracks;
-          return DraggableScrollableSheet(
-            expand: false,
-            initialChildSize: 0.7,
-            maxChildSize: 0.95,
-            minChildSize: 0.4,
-            builder: (BuildContext c2, ScrollController controller) {
-              return Column(
-                children: <Widget>[
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.lg,
-                      vertical: AppSpacing.sm,
-                    ),
-                    child: Row(
-                      children: <Widget>[
-                        Expanded(
-                          child: Text(
-                            'Playing queue',
-                            style: Theme.of(c).textTheme.titleMedium,
-                          ),
+  await AdMobService.instance.runWithBannerOverlayGuard(() {
+    return showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (BuildContext ctx) {
+        final double bottomPad = ShellBottomInset.systemOnly(ctx);
+        return Consumer<PlaybackController>(
+          builder: (BuildContext c, PlaybackController pb, Widget? _) {
+            final List<Track> queue = pb.queue.tracks;
+            return SafeArea(
+              top: false,
+              child: DraggableScrollableSheet(
+                expand: false,
+                initialChildSize: 0.72,
+                maxChildSize: 0.95,
+                minChildSize: 0.4,
+                builder: (BuildContext c2, ScrollController controller) {
+                  return Column(
+                    children: <Widget>[
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.lg,
+                          vertical: AppSpacing.sm,
                         ),
-                        Text(
-                          '${queue.length} tracks',
-                          style: Theme.of(c).textTheme.bodySmall,
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Divider(height: 1),
-                  Expanded(
-                    child: queue.isEmpty
-                        ? Center(
-                            child: Text(
-                              'The queue is empty.',
+                        child: Row(
+                          children: <Widget>[
+                            Expanded(
+                              child: Text(
+                                'Playing queue',
+                                style: Theme.of(c).textTheme.titleMedium,
+                              ),
+                            ),
+                            Text(
+                              '${queue.length} tracks',
                               style: Theme.of(c).textTheme.bodySmall,
                             ),
-                          )
-                        : ReorderableListView.builder(
-                            scrollController: controller,
-                            itemCount: queue.length,
-                            onReorderItem: (int oldIndex, int newIndex) =>
-                                pb.reorderQueue(oldIndex, newIndex),
-                            itemBuilder: (BuildContext c3, int i) {
-                              final Track t = queue[i];
-                              final bool current = i == pb.queue.currentIndex;
-                              return ListTile(
-                                key: ValueKey<String>('${t.id}-$i'),
-                                leading: current
-                                    ? Icon(Icons.graphic_eq_rounded,
-                                        color: Theme.of(c3).colorScheme.primary)
-                                    : Artwork(url: t.artworkUrl, size: 44),
-                                title: Text(
-                                  t.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: current
-                                        ? Theme.of(c3).colorScheme.primary
-                                        : null,
-                                    fontWeight:
-                                        current ? FontWeight.w700 : FontWeight.w500,
-                                  ),
+                          ],
+                        ),
+                      ),
+                      const Divider(height: 1),
+                      Expanded(
+                        child: queue.isEmpty
+                            ? Center(
+                                child: Text(
+                                  'The queue is empty.',
+                                  style: Theme.of(c).textTheme.bodySmall,
                                 ),
-                                subtitle: Text(
-                                  t.artistNames,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                trailing: IconButton(
-                                  icon: const Icon(Icons.close_rounded, size: 20),
-                                  onPressed: () => pb.removeFromQueue(i),
-                                ),
-                                onTap: () => pb.jumpTo(i),
-                              );
-                            },
-                          ),
-                  ),
-                ],
-              );
-            },
-          );
-        },
-      );
-    },
-  );
+                              )
+                            : ReorderableListView.builder(
+                                scrollController: controller,
+                                padding: EdgeInsets.only(bottom: bottomPad),
+                                itemCount: queue.length,
+                                onReorderItem:
+                                    (int oldIndex, int newIndex) {
+                                  // onReorderItem already adjusts newIndex;
+                                  // queueModel.reorder expects raw onReorder indices.
+                                  final int asOnReorder = newIndex >= oldIndex
+                                      ? newIndex + 1
+                                      : newIndex;
+                                  pb.reorderQueue(oldIndex, asOnReorder);
+                                },
+                                itemBuilder: (BuildContext c3, int i) {
+                                  final Track t = queue[i];
+                                  final bool current =
+                                      i == pb.queue.currentIndex;
+                                  return ListTile(
+                                    key: ValueKey<String>('${t.id}-$i'),
+                                    leading: current
+                                        ? Icon(
+                                            Icons.graphic_eq_rounded,
+                                            color: Theme.of(c3)
+                                                .colorScheme
+                                                .primary,
+                                          )
+                                        : Artwork(
+                                            url: t.artworkUrl,
+                                            size: 44,
+                                          ),
+                                    title: Text(
+                                      t.title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: current
+                                            ? Theme.of(c3).colorScheme.primary
+                                            : null,
+                                        fontWeight: current
+                                            ? FontWeight.w700
+                                            : FontWeight.w500,
+                                      ),
+                                    ),
+                                    subtitle: Text(
+                                      t.artistNames,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    trailing: IconButton(
+                                      icon: const Icon(
+                                        Icons.close_rounded,
+                                        size: 20,
+                                      ),
+                                      onPressed: () => pb.removeFromQueue(i),
+                                    ),
+                                    onTap: () => pb.jumpTo(i),
+                                  );
+                                },
+                              ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            );
+          },
+        );
+      },
+    );
+  });
 }
 
 /// Spotify/JioSaavn-style Sleep Timer modal sheet.
 Future<void> showSleepTimerSheet(BuildContext context) async {
   final PlaybackController pc = context.read<PlaybackController>();
 
-  await showModalBottomSheet<void>(
+  await AdMobService.instance.runWithBannerOverlayGuard(() {
+    return showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
     builder: (BuildContext ctx) {
@@ -503,4 +536,5 @@ Future<void> showSleepTimerSheet(BuildContext context) async {
       );
     },
   );
+  });
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/storage/settings_store.dart';
 import '../../data/music_repository.dart';
 import '../../domain/models/album.dart';
 import '../../domain/models/artist.dart';
@@ -45,6 +46,7 @@ class _CatalogGroupScreenState extends State<CatalogGroupScreen> {
 
   Future<void> _hydrateThin() async {
     final MusicRepository repo = context.read<MusicRepository>();
+    final String langCsv = context.read<SettingsStore>().preferredLanguagesCsv;
     final List<CatalogSection> thin = _sections
         .where(
           (CatalogSection s) =>
@@ -59,8 +61,10 @@ class _CatalogGroupScreenState extends State<CatalogGroupScreen> {
     };
     for (final CatalogSection s in thin) {
       try {
-        final CatalogSection? full =
-            await repo.getCatalogSectionDetail(s.sectionKey);
+        final CatalogSection? full = await repo.getCatalogSectionDetail(
+          s.sectionKey,
+          lang: langCsv,
+        );
         if (full != null) {
           byKey[s.sectionKey] = full;
         }
@@ -90,9 +94,11 @@ class _CatalogGroupScreenState extends State<CatalogGroupScreen> {
     CatalogSection resolved = section;
     if (section.sourceType != 'artist' && section.items.isEmpty) {
       try {
+        final String langCsv =
+            context.read<SettingsStore>().preferredLanguagesCsv;
         final CatalogSection? full = await context
             .read<MusicRepository>()
-            .getCatalogSectionDetail(section.sectionKey);
+            .getCatalogSectionDetail(section.sectionKey, lang: langCsv);
         if (full != null && full.items.isNotEmpty) resolved = full;
       } catch (_) {}
     }
@@ -196,9 +202,15 @@ class _CatalogGroupScreenState extends State<CatalogGroupScreen> {
                     CatalogSection resolved = sec;
                     if (resolved.items.isEmpty) {
                       try {
+                        final String langCsv = context
+                            .read<SettingsStore>()
+                            .preferredLanguagesCsv;
                         final CatalogSection? full = await context
                             .read<MusicRepository>()
-                            .getCatalogSectionDetail(sec.sectionKey);
+                            .getCatalogSectionDetail(
+                              sec.sectionKey,
+                              lang: langCsv,
+                            );
                         if (full != null) resolved = full;
                       } catch (_) {}
                     }

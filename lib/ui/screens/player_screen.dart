@@ -10,9 +10,11 @@ import '../../domain/playback/playback_controller.dart';
 import '../../domain/playback/playback_queue.dart' as pq;
 import '../../state/downloads_controller.dart';
 import '../../state/library_controller.dart';
+import '../../data/services/admob_service.dart';
 import '../services/track_actions.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_spacing.dart';
+import '../widgets/admob_banner_card.dart';
 import '../widgets/app_sheets.dart';
 import '../widgets/artwork.dart';
 import '../widgets/glass_card.dart';
@@ -29,6 +31,19 @@ class PlayerScreen extends StatefulWidget {
 
 class _PlayerScreenState extends State<PlayerScreen> {
   double? _dragValue;
+
+  @override
+  void initState() {
+    super.initState();
+    // Suppress shell banner while full player shows its own unit.
+    AdMobService.instance.playerRouteOpen.value = true;
+  }
+
+  @override
+  void dispose() {
+    AdMobService.instance.playerRouteOpen.value = false;
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -48,16 +63,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final bool isDownloaded = downloads.isDownloaded(track.id);
     final bool isDownloading =
         downloads.task(track.id)?.status == DownloadStatus.downloading;
-    final Duration duration = pc.snapshot.duration > Duration.zero
-        ? pc.snapshot.duration
-        : track.duration;
-    final double maxMs = duration.inMilliseconds.toDouble().clamp(
-      1,
-      double.infinity,
-    );
-    final double positionMs =
-        _dragValue ??
-        pc.snapshot.position.inMilliseconds.toDouble().clamp(0, maxMs);
 
     final double screenHeight = MediaQuery.of(context).size.height;
     final double artSize = (screenHeight * 0.28).clamp(180.0, 260.0);
@@ -278,6 +283,17 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   ),
                 ),
 
+                // Compact player banner — collapses to zero height until loaded.
+                const AdMobBannerCard(
+                  placement: AdBannerPlacement.player,
+                  margin: EdgeInsets.fromLTRB(
+                    AppSpacing.xl,
+                    2,
+                    AppSpacing.xl,
+                    2,
+                  ),
+                ),
+
                 const Spacer(flex: 1),
 
                 // 3. Track Metadata & Favorite Button
@@ -399,70 +415,90 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   ),
                 ),
 
-                // 4. Interactive Scrubber Slider & Timestamps
+                // 4. Interactive Scrubber — listens to progress notifier only.
                 Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: AppSpacing.lg,
                   ),
-                  child: Column(
-                    children: <Widget>[
-                      SliderTheme(
-                        data: SliderTheme.of(context).copyWith(
-                          trackHeight: 4,
-                          thumbShape: const RoundSliderThumbShape(
-                            enabledThumbRadius: 6,
-                          ),
-                          overlayShape: const RoundSliderOverlayShape(
-                            overlayRadius: 14,
-                          ),
-                          activeTrackColor: AppColors.primaryLight,
-                          inactiveTrackColor: AppColors.surfaceContainerHighest,
-                          thumbColor: Colors.white,
-                        ),
-                        child: Slider(
-                          value: positionMs.clamp(0, maxMs),
-                          max: maxMs,
-                          onChanged: (double v) =>
-                              setState(() => _dragValue = v),
-                          onChangeEnd: (double v) {
-                            setState(() => _dragValue = null);
-                            pc.seek(Duration(milliseconds: v.round()));
-                          },
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.sm,
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: <Widget>[
-                            Text(
-                              Formatters.duration(
-                                Duration(milliseconds: positionMs.round()),
+                  child: ValueListenableBuilder<PlaybackProgress>(
+                    valueListenable: pc.progress,
+                    builder:
+                        (BuildContext context, PlaybackProgress prog, _) {
+                      final Duration duration = prog.duration > Duration.zero
+                          ? prog.duration
+                          : track.duration;
+                      final double maxMs = duration.inMilliseconds
+                          .toDouble()
+                          .clamp(1, double.infinity);
+                      final double positionMs = _dragValue ??
+                          prog.position.inMilliseconds
+                              .toDouble()
+                              .clamp(0, maxMs);
+                      return Column(
+                        children: <Widget>[
+                          SliderTheme(
+                            data: SliderTheme.of(context).copyWith(
+                              trackHeight: 4,
+                              thumbShape: const RoundSliderThumbShape(
+                                enabledThumbRadius: 6,
                               ),
-                              style: const TextStyle(
-                                color: AppColors.textSecondaryDark,
-                                fontSize: 12,
-                                fontFeatures: <FontFeature>[
-                                  FontFeature.tabularFigures(),
-                                ],
+                              overlayShape: const RoundSliderOverlayShape(
+                                overlayRadius: 14,
                               ),
+                              activeTrackColor: AppColors.primaryLight,
+                              inactiveTrackColor:
+                                  AppColors.surfaceContainerHighest,
+                              thumbColor: Colors.white,
                             ),
-                            Text(
-                              '-${Formatters.duration(Duration(milliseconds: (maxMs - positionMs).round().clamp(0, maxMs.toInt())))}',
-                              style: const TextStyle(
-                                color: AppColors.textSecondaryDark,
-                                fontSize: 12,
-                                fontFeatures: <FontFeature>[
-                                  FontFeature.tabularFigures(),
-                                ],
-                              ),
+                            child: Slider(
+                              value: positionMs.clamp(0, maxMs),
+                              max: maxMs,
+                              onChanged: (double v) =>
+                                  setState(() => _dragValue = v),
+                              onChangeEnd: (double v) {
+                                setState(() => _dragValue = null);
+                                pc.seek(Duration(milliseconds: v.round()));
+                              },
                             ),
-                          ],
-                        ),
-                      ),
-                    ],
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: AppSpacing.sm,
+                            ),
+                            child: Row(
+                              mainAxisAlignment:
+                                  MainAxisAlignment.spaceBetween,
+                              children: <Widget>[
+                                Text(
+                                  Formatters.duration(
+                                    Duration(
+                                      milliseconds: positionMs.round(),
+                                    ),
+                                  ),
+                                  style: const TextStyle(
+                                    color: AppColors.textSecondaryDark,
+                                    fontSize: 12,
+                                    fontFeatures: <FontFeature>[
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                                Text(
+                                  '-${Formatters.duration(Duration(milliseconds: (maxMs - positionMs).round().clamp(0, maxMs.toInt())))}',
+                                  style: const TextStyle(
+                                    color: AppColors.textSecondaryDark,
+                                    fontSize: 12,
+                                    fontFeatures: <FontFeature>[
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      );
+                    },
                   ),
                 ),
 

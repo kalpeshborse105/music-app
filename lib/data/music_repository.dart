@@ -14,12 +14,14 @@ import '../core/constants/app_constants.dart';
 import '../core/errors/app_exception.dart';
 import '../core/storage/download_store.dart';
 import '../core/storage/settings_store.dart';
+import '../core/utils/language_filter.dart';
 import '../core/utils/logger.dart';
 import '../domain/models/album.dart';
 import '../domain/models/artist.dart';
 import '../domain/models/audio_quality.dart';
 import '../domain/models/genre.dart';
 import '../domain/models/lyrics.dart';
+import '../domain/models/mixed_release.dart';
 import '../domain/models/paged_result.dart';
 import '../domain/models/playlist.dart';
 import '../domain/models/search_result.dart';
@@ -201,8 +203,71 @@ class MusicRepository {
 
   static const String _trendingHomeCacheKey = 'home_trending_v1';
 
-  List<Track> readTrendingHomeCache() {
-    final List<dynamic>? raw = _cache?.getList(_trendingHomeCacheKey);
+  // ── JioSaavn-style mixed "New Releases" (songs + albums + playlists) ──────
+  String _newMixCacheKey(String? language) =>
+      'new_mixed_v1:${LanguageFilter.normalizeCsv(language ?? 'all')}';
+
+  List<MixedRelease> _mapMixed(
+    List<Map<String, dynamic>> raw,
+    String? language,
+  ) {
+    final CustomApiProvider? p = _customApiProvider;
+    if (p == null) return const <MixedRelease>[];
+    final Set<String> wants = LanguageFilter.parseWants(language);
+    final List<MixedRelease> out = <MixedRelease>[];
+    for (final Map<String, dynamic> m in raw) {
+      final MixedRelease? r = p.mapMixedRelease(m);
+      if (r == null) continue;
+      final bool ok = r.kind == MixedReleaseKind.song && r.track != null
+          ? LanguageFilter.trackMatches(r.track!, wants)
+          : LanguageFilter.tagMatches(r.language, wants);
+      if (ok) out.add(r);
+    }
+    return out;
+  }
+
+  /// Instant (disk) copy of this language's New Releases — empty if none yet.
+  List<MixedRelease> readNewReleasesMixedCache({String? language}) {
+    final List<dynamic>? raw = _cache?.getList(_newMixCacheKey(language));
+    if (raw == null || raw.isEmpty) return const <MixedRelease>[];
+    try {
+      return _mapMixed(
+        raw
+            .whereType<Map>()
+            .map((Map m) => Map<String, dynamic>.from(m))
+            .toList(),
+        language,
+      );
+    } catch (_) {
+      return const <MixedRelease>[];
+    }
+  }
+
+  /// Fresh mixed New Releases for [language]; falls back to the disk copy.
+  Future<List<MixedRelease>> newReleasesMixed({String? language}) async {
+    final CustomApiProvider? p = _customApiProvider;
+    if (p == null) return const <MixedRelease>[];
+    final List<Map<String, dynamic>>? raw =
+        await p.getNewReleasesMixedRaw(language: language, limit: 30);
+    if (raw == null) return readNewReleasesMixedCache(language: language);
+    final List<MixedRelease> mapped = _mapMixed(raw, language);
+    if (mapped.isNotEmpty) {
+      try {
+        await _cache?.set(
+          _newMixCacheKey(language),
+          raw,
+          AppConstants.catalogCacheTtl,
+        );
+      } catch (_) {}
+    }
+    return mapped;
+  }
+
+  String _trendingCacheKeyFor(String? language) =>
+      '$_trendingHomeCacheKey:${LanguageFilter.normalizeCsv(language ?? 'all')}';
+
+  List<Track> readTrendingHomeCache({String? language}) {
+    final List<dynamic>? raw = _cache?.getList(_trendingCacheKeyFor(language));
     if (raw == null || raw.isEmpty) return const <Track>[];
     try {
       return raw
@@ -214,12 +279,15 @@ class MusicRepository {
     }
   }
 
-  Future<void> _writeTrendingHomeCache(List<Track> tracks) async {
+  Future<void> _writeTrendingHomeCache(
+    List<Track> tracks, {
+    String? language,
+  }) async {
     final CacheStore? cache = _cache;
     if (cache == null || tracks.isEmpty) return;
     try {
       await cache.set(
-        _trendingHomeCacheKey,
+        _trendingCacheKeyFor(language),
         tracks.map((Track t) => t.toJson()).toList(),
         AppConstants.catalogCacheTtl,
       );
@@ -251,11 +319,14 @@ class MusicRepository {
               ? p.getTrending(limit: limit, offset: offset, language: language)
               : p.getTrending(limit: limit, offset: offset));
           final List<Track> deduped = _dedupeTracks(res.items);
-          if (offset == 0 && !isRegionalFilter && deduped.isNotEmpty) {
-            unawaited(_writeTrendingHomeCache(deduped));
+          final List<Track> visible = isRegionalFilter
+              ? LanguageFilter.filterTracks(deduped, language)
+              : deduped;
+          if (offset == 0 && visible.isNotEmpty) {
+            unawaited(_writeTrendingHomeCache(visible, language: language));
           }
           return PagedResult<Track>(
-            items: deduped,
+            items: visible,
             total: res.total,
             nextOffset: offset + deduped.length,
             // Keep scrolling even if a page is thin — home infinite feed.
@@ -268,8 +339,8 @@ class MusicRepository {
     }
 
     // Network miss: serve last good Home page so bottom list is never blank.
-    if (offset == 0 && !isRegionalFilter) {
-      final List<Track> cached = readTrendingHomeCache();
+    if (offset == 0) {
+      final List<Track> cached = readTrendingHomeCache(language: language);
       if (cached.isNotEmpty) {
         return PagedResult<Track>(
           items: cached.take(limit).toList(),
@@ -281,8 +352,8 @@ class MusicRepository {
     }
 
     final List<Track> tracks = await trending(limit: limit, offset: offset, language: language);
-    if (offset == 0 && !isRegionalFilter && tracks.isNotEmpty) {
-      unawaited(_writeTrendingHomeCache(tracks));
+    if (offset == 0 && tracks.isNotEmpty) {
+      unawaited(_writeTrendingHomeCache(tracks, language: language));
     }
     return PagedResult<Track>(
       items: tracks,
@@ -714,8 +785,44 @@ class MusicRepository {
   }) {
     return 'catalog_sections_v4:'
         '${includeDisabled ? 'all' : 'on'}:'
-        '${(lang ?? 'all').toLowerCase()}:'
+        '${LanguageFilter.normalizeCsv(lang ?? 'all')}:'
         '${(group ?? 'all').toLowerCase()}';
+  }
+
+  /// Drops rows whose own language is not one of the user's languages
+  /// (e.g. a Punjabi playlist inside a shared "Top Hits" shelf for a
+  /// Marathi + Hindi listener). Shelves that end up empty are removed.
+  List<CatalogSection> _filterSectionItemsByLang(
+    List<CatalogSection> sections,
+    String? lang,
+  ) {
+    final Set<String> wants = LanguageFilter.parseWants(lang);
+    if (wants.isEmpty) return sections;
+    final List<CatalogSection> out = <CatalogSection>[];
+    for (final CatalogSection s in sections) {
+      final String g =
+          s.displayGroup.trim().toLowerCase().replaceAll('_', ' ');
+      final bool skip = s.items.isEmpty ||
+          s.sourceType == 'artist' ||
+          g == 'browse languages' ||
+          g == 'browse by languages' ||
+          g == 'languages' ||
+          g == 'language';
+      if (skip) {
+        out.add(s);
+        continue;
+      }
+      final List<Track> kept = s.items
+          .where((Track t) => LanguageFilter.trackMatches(t, wants))
+          .toList(growable: false);
+      if (kept.length == s.items.length) {
+        out.add(s);
+      } else if (kept.isNotEmpty) {
+        out.add(s.copyWith(items: kept, itemCount: kept.length));
+      }
+      // kept.isEmpty -> every row was another language: hide the shelf.
+    }
+    return out;
   }
 
   List<CatalogSection>? _readCatalogCache(String key) {
@@ -868,7 +975,12 @@ class MusicRepository {
     );
     // Admin includeDisabled keeps every row for editing; Home/Web dedupe repeats.
     if (includeDisabled) return result;
-    return _dedupeCatalogSections(_filterSectionsByPreferredLang(result, lang));
+    return _dedupeCatalogSections(
+      _filterSectionItemsByLang(
+        _filterSectionsByPreferredLang(result, lang),
+        lang,
+      ),
+    );
   }
 
   /// Home language filter: prefs ∪ Browse Languages ∪ live-flexible shelves.
@@ -911,11 +1023,36 @@ class MusicRepository {
       if (wants.contains(rowLang)) return true;
       if (rowLang.isEmpty || rowLang == 'all') return true;
       final String blob =
-          '${s.displayTitle} ${s.sourceUrl} ${s.subtitle ?? ''}'.toLowerCase();
+          '${s.displayTitle} ${s.displayGroup} ${s.sourceUrl} ${s.subtitle ?? ''} ${s.sectionKey}'
+              .toLowerCase()
+              .replaceAll('_', ' ')
+              .replaceAll('-', ' ');
+      // Sticky Hindi New Releases / Trending shelves still follow prefs on server.
+      if (blob.contains('new release') ||
+          blob.contains('newreleases') ||
+          blob.contains('trending')) {
+        return true;
+      }
       return wants.any((String w) => blob.contains(w));
     }
 
     return sections.where(matches).toList();
+  }
+
+  /// Synchronous peek at this language's healthy disk copy of the shelves
+  /// (null when we have never loaded it). Used for instant language switches.
+  List<CatalogSection>? peekCatalogSections({String? lang}) {
+    final List<CatalogSection>? cached = _readCatalogCache(
+      _catalogCacheKey(includeDisabled: false, lang: lang, group: null),
+    );
+    if (cached == null || !_catalogLooksHealthy(cached)) return null;
+    final List<CatalogSection> out = _dedupeCatalogSections(
+      _filterSectionItemsByLang(
+        _filterSectionsByPreferredLang(cached, lang),
+        lang,
+      ),
+    );
+    return out.isEmpty ? null : out;
   }
 
   Future<List<CatalogSection>> _getCatalogSectionsRaw({
@@ -1051,12 +1188,25 @@ class MusicRepository {
   }
 
   /// Load one section with tracks from API cache (for Home open / hydrate).
-  Future<CatalogSection?> getCatalogSectionDetail(String key) async {
+  Future<CatalogSection?> getCatalogSectionDetail(
+    String key, {
+    String? lang,
+  }) async {
     final CustomApiProvider? provider = _customApiProvider;
     if (provider == null || key.trim().isEmpty) return null;
-    final Map<String, dynamic>? res = await provider.getCatalogSectionDetail(key);
+    final Map<String, dynamic>? res = await provider.getCatalogSectionDetail(
+      key,
+      lang: lang,
+    );
     if (res == null || res.isEmpty) return null;
-    return CatalogSection.fromJson(res);
+    final CatalogSection section = CatalogSection.fromJson(res);
+    final List<CatalogSection> filtered =
+        _filterSectionItemsByLang(<CatalogSection>[section], lang);
+    // Every row was another language -> keep the (empty) shelf shell so the
+    // caller does not retry forever; Home hides empty shelves.
+    return filtered.isEmpty
+        ? section.copyWith(items: const <Track>[], itemCount: 0)
+        : filtered.first;
   }
 
   /// Resolve a playlist with tracks via custom API provider.

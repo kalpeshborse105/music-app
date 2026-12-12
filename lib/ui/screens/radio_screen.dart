@@ -5,8 +5,8 @@ import '../../data/music_repository.dart';
 import '../../domain/models/radio_station.dart';
 import '../../domain/models/track.dart';
 import '../../domain/playback/playback_controller.dart';
+import '../layout/shell_bottom_inset.dart';
 import '../theme/app_colors.dart';
-import '../widgets/admob_banner_card.dart';
 import '../widgets/artwork.dart';
 import '../widgets/glass_card.dart';
 
@@ -475,11 +475,7 @@ class _RadioScreenState extends State<RadioScreen> {
                     ),
                   ),
                 ),
-              // Banner sits in the scroll feed above mini-player padding — never overlays playback.
-              const SliverToBoxAdapter(
-                child: AdMobBannerCard(),
-              ),
-              const SliverToBoxAdapter(child: SizedBox(height: 120)),
+              SliverToBoxAdapter(child: ShellBottomInset.spacer(context)),
             ],
           ),
         ),

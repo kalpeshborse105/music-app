@@ -167,6 +167,8 @@ class CatalogSection {
           210000;
       final bool isMock = item['is_mock'] == true;
       final String albumTitle = _asString(item['album']) ?? 'Single';
+      final String rawAlbumId = (_asString(item['album_id']) ?? '').trim();
+      final String albumKey = rawAlbumId.isNotEmpty ? rawAlbumId : trackId;
 
       return Track(
         id: 'custom_api:track:$trackId',
@@ -182,10 +184,18 @@ class CatalogSection {
           ),
         ],
         album: Album(
-          id: 'custom_api:album:$trackId',
+          id: 'custom_api:album:$albumKey',
           providerId: 'custom_api',
-          providerAlbumId: trackId,
+          providerAlbumId: albumKey,
           title: albumTitle,
+          artists: <Artist>[
+            Artist(
+              id: 'custom_api:artist:$artist',
+              providerId: 'custom_api',
+              providerArtistId: artist,
+              name: artist,
+            ),
+          ],
           artworkUrl: artworkUrl,
         ),
         duration: Duration(milliseconds: durationMs),
@@ -280,6 +290,8 @@ class CatalogSection {
       'artwork_url': t.artworkUrl,
       'duration_ms': t.duration.inMilliseconds,
       'album': t.album?.title ?? 'Single',
+      if (t.album != null && t.album!.providerAlbumId != rawId)
+        'album_id': t.album!.providerAlbumId,
       'is_mock': t.extra['is_mock'] == true,
       if (t.extra['language'] != null) 'language': t.extra['language'],
       if (t.extra['year'] != null) 'year': t.extra['year'],

@@ -43,7 +43,7 @@ class _AppShellState extends State<AppShell> {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await LanguagePreferenceSheet.showIfNeeded(context);
       if (!mounted) return;
-      HomeScreen.resetToDefaultAndRefresh();
+      // Do not force Home refresh here — Home already paints cache then SWR.
       await AdPopupDialog.showIfAvailable(context);
     });
   }
@@ -57,11 +57,10 @@ class _AppShellState extends State<AppShell> {
 
   void _onDestinationSelected(int i) {
     if (_index == i) {
-      // Re-tapping current active tab
+      // Re-tap: reset viewport to start (scroll/shelves only — no data reload).
       if (i == 0) {
-        HomeScreen.resetToDefaultAndRefresh();
+        HomeScreen.resetViewport();
       } else if (i == 1) {
-        // Tapped Library again -> reset search query and category filter
         LibraryScreen.resetToDefault(context);
       }
       return;
@@ -70,12 +69,13 @@ class _AppShellState extends State<AppShell> {
     final int prevIndex = _index;
     setState(() => _index = i);
 
-    // If switching to Home, reset mood tabs to 'All'
+    // Arriving on Home: always start from top / first shelf card.
     if (i == 0) {
-      HomeScreen.resetToDefaultAndRefresh();
+      HomeScreen.resetViewport();
+    } else if (prevIndex == 0) {
+      HomeScreen.resetHorizontalShelves();
     }
-    // If switching to or leaving library tab, ensure filter and search are reset
-    if (i == 1 || prevIndex == 1) {
+    if (i == 1) {
       LibraryScreen.resetToDefault(context);
     }
 
@@ -154,6 +154,7 @@ class _AppShellState extends State<AppShell> {
                   ),
                   // Pathshala-style sticky banner above player (Home + other tabs).
                   const AdMobBannerCard(
+                    placement: AdBannerPlacement.shell,
                     margin: EdgeInsets.fromLTRB(
                       AppSpacing.md,
                       0,
@@ -180,6 +181,7 @@ class _AppShellState extends State<AppShell> {
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
             const AdMobBannerCard(
+              placement: AdBannerPlacement.shell,
               margin: EdgeInsets.fromLTRB(
                 AppSpacing.md,
                 0,

@@ -906,6 +906,20 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
     final TextEditingController imageCtrl =
         TextEditingController(text: '${existing?['image_url'] ?? ''}');
     final TextEditingController userSearchCtrl = TextEditingController();
+    String initialSchedule = '';
+    final dynamic rawSchedule = existing?['scheduled_at'];
+    if (rawSchedule is int && rawSchedule > 0) {
+      final DateTime dt =
+          DateTime.fromMillisecondsSinceEpoch(rawSchedule * 1000).toLocal();
+      initialSchedule =
+          '${dt.year.toString().padLeft(4, '0')}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}T${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+    } else if (rawSchedule != null && '$rawSchedule'.trim().isNotEmpty && '$rawSchedule' != '0') {
+      initialSchedule = '$rawSchedule';
+    }
+    final TextEditingController scheduleCtrl =
+        TextEditingController(text: initialSchedule);
+    String repeatMode = '${existing?['repeat'] ?? 'none'}'.toLowerCase().trim();
+    if (repeatMode != 'daily' && repeatMode != 'weekly') repeatMode = 'none';
     const List<String> allowedTargets = <String>[
       'song', 'album', 'playlist', 'artist', 'catalog', 'radio', 'none',
     ];
@@ -1165,6 +1179,33 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                         '$_fcmTokenCount devices registered · Save first, then Send push',
                         style: TextStyle(fontSize: 11, color: context.textMuted),
                       ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: scheduleCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Send at (optional)',
+                          hintText: '2026-12-11T18:30',
+                          helperText: 'Leave empty to send now (Save & Send). Edit anytime to reschedule.',
+                          isDense: true,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      DropdownButtonFormField<String>(
+                        initialValue: repeatMode,
+                        decoration: const InputDecoration(
+                          labelText: 'Repeat',
+                          isDense: true,
+                        ),
+                        items: const <DropdownMenuItem<String>>[
+                          DropdownMenuItem<String>(value: 'none', child: Text('Once')),
+                          DropdownMenuItem<String>(value: 'daily', child: Text('Daily')),
+                          DropdownMenuItem<String>(value: 'weekly', child: Text('Weekly')),
+                        ],
+                        onChanged: (String? v) {
+                          if (v == null) return;
+                          setLocal(() => repeatMode = v);
+                        },
+                      ),
                     ],
                   ),
                 ),
@@ -1235,6 +1276,8 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
         'audience': audience,
         'target_user_ids': selectedUserIds.toList(),
         'send_fcm': sendFcm,
+        'scheduled_at': scheduleCtrl.text.trim(),
+        'repeat': repeatMode,
       };
       final Map<String, dynamic> result = isEdit
           ? await repo.updateNotification('${existing['id']}', payload)

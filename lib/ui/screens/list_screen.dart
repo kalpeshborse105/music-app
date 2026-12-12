@@ -8,7 +8,8 @@ import '../../state/library_controller.dart';
 import '../services/track_actions.dart';
 import '../theme/app_spacing.dart';
 import '../../domain/models/advertisement.dart';
-import '../widgets/admob_banner_card.dart';
+import '../../data/services/admob_service.dart';
+import '../widgets/admob_native_card.dart';
 import '../widgets/app_sheets.dart';
 import '../widgets/inline_ad_slot.dart';
 import '../widgets/mini_player.dart';
@@ -83,20 +84,24 @@ class TrackListScreen extends StatelessWidget {
                     builder: (BuildContext ctx) {
                       final int mid = tracks.length ~/ 2;
                       final bool showMidAdmin = tracks.length >= 4;
-                      // +1 mid admin slot (optional) +1 end AdMob banner
-                      final int extra = (showMidAdmin ? 1 : 0) + 1;
-                      final int endIndex = tracks.length + (showMidAdmin ? 1 : 0);
+                      final int extra = showMidAdmin ? 1 : 0;
                       return ListView.builder(
                         padding: const EdgeInsets.only(bottom: 96),
                         itemCount: tracks.length + extra,
                         itemBuilder: (BuildContext c, int i) {
                           if (showMidAdmin && i == mid) {
-                            return const InlineAdSlot(
-                              placement: Advertisement.placementPlaylistMid,
+                            return const Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: <Widget>[
+                                InlineAdSlot(
+                                  placement:
+                                      Advertisement.placementPlaylistMid,
+                                ),
+                                AdMobNativeCard(
+                                  placement: AdNativePlacement.playlist,
+                                ),
+                              ],
                             );
-                          }
-                          if (i == endIndex) {
-                            return const AdMobBannerCard();
                           }
                           final int trackIndex =
                               (showMidAdmin && i > mid) ? i - 1 : i;
@@ -240,20 +245,23 @@ class PlaylistDetailScreen extends StatelessWidget {
               builder: (BuildContext ctx) {
                 final int mid = playlist.tracks.length ~/ 2;
                 final bool showMidAdmin = playlist.tracks.length >= 4;
-                final int extra = (showMidAdmin ? 1 : 0) + 1;
-                final int endIndex =
-                    playlist.tracks.length + (showMidAdmin ? 1 : 0);
+                final int extra = showMidAdmin ? 1 : 0;
                 return ListView.builder(
                   padding: const EdgeInsets.only(bottom: 96),
                   itemCount: playlist.tracks.length + extra,
                   itemBuilder: (BuildContext c, int i) {
                     if (showMidAdmin && i == mid) {
-                      return const InlineAdSlot(
-                        placement: Advertisement.placementPlaylistMid,
+                      return const Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          InlineAdSlot(
+                            placement: Advertisement.placementPlaylistMid,
+                          ),
+                          AdMobNativeCard(
+                            placement: AdNativePlacement.playlist,
+                          ),
+                        ],
                       );
-                    }
-                    if (i == endIndex) {
-                      return const AdMobBannerCard();
                     }
                     final int trackIndex =
                         (showMidAdmin && i > mid) ? i - 1 : i;

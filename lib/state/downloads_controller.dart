@@ -3,8 +3,10 @@ import 'dart:io';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 import '../core/errors/app_exception.dart';
 import '../core/storage/download_store.dart';
@@ -41,9 +43,12 @@ class DownloadTask {
 /// Manages provider-authorized offline downloads.
 ///
 /// Only tracks whose owning provider advertises `downloading: true` can be
-/// queued. Files are stored in the app documents directory; nothing is uploaded.
+/// queued. Files land in a device folder named **Kalpkrut Beats** (Music when
+/// possible); nothing is uploaded.
 /// Supports progress, retry, cancellation and storage management (spec §12).
 class DownloadsController extends ChangeNotifier {
+  static const String folderName = 'Kalpkrut Beats';
+
   DownloadsController({
     required MusicRepository repository,
     required SettingsStore settings,
@@ -72,12 +77,67 @@ class DownloadsController extends ChangeNotifier {
   String? localPath(String trackId) => _store.get(trackId)?.filePath;
   DownloadTask? task(String trackId) => _tasks[trackId];
 
+  Future<void> _ensureStoragePermission() async {
+    if (kIsWeb || !Platform.isAndroid) return;
+    try {
+      // Android 13+: audio media; older: legacy storage write.
+      final PermissionStatus audio = await Permission.audio.request();
+      if (audio.isGranted) return;
+      final PermissionStatus storage = await Permission.storage.request();
+      if (!storage.isGranted && !storage.isLimited) {
+        Logger.warn('Download storage permission not granted');
+      }
+    } catch (e) {
+      Logger.warn('Download permission request failed', error: e);
+    }
+  }
+
+  Future<Directory> _resolveDownloadDir() async {
+    if (!kIsWeb && Platform.isAndroid) {
+      try {
+        // Prefer public Music/Kalpkrut Beats so Files app can see downloads.
+        final Directory? ext = await getExternalStorageDirectory();
+        if (ext != null) {
+          Directory cursor = ext;
+          // Climb out of Android/data/... toward shared storage root.
+          for (int i = 0; i < 8; i++) {
+            final String name = cursor.path.split(Platform.pathSeparator).last;
+            if (name.toLowerCase() == '0' ||
+                name.toLowerCase() == 'emulated' ||
+                name.toLowerCase().startsWith('sdcard')) {
+              break;
+            }
+            final Directory parent = cursor.parent;
+            if (parent.path == cursor.path) break;
+            cursor = parent;
+            if (cursor.path.endsWith('${Platform.pathSeparator}0') ||
+                cursor.path == '/storage/emulated/0' ||
+                cursor.path == '/sdcard') {
+              break;
+            }
+          }
+          final Directory music = Directory('${cursor.path}/Music/$folderName');
+          if (!await music.exists()) await music.create(recursive: true);
+          // Probe write access.
+          final File probe = File('${music.path}/.kb_write');
+          await probe.writeAsString('ok', flush: true);
+          await probe.delete();
+          return music;
+        }
+      } catch (e) {
+        Logger.warn('Public Music folder unavailable, using app storage', error: e);
+      }
+    }
+    final Directory base = await getApplicationDocumentsDirectory();
+    final Directory dir = Directory('${base.path}/$folderName');
+    if (!await dir.exists()) await dir.create(recursive: true);
+    return dir;
+  }
+
   Future<void> _ensureDir() async {
     if (_dir != null) return;
-    final Directory base = await getApplicationDocumentsDirectory();
-    final Directory dir = Directory('${base.path}/downloads');
-    if (!await dir.exists()) await dir.create(recursive: true);
-    _dir = dir;
+    await _ensureStoragePermission();
+    _dir = await _resolveDownloadDir();
   }
 
   /// Whether [track]'s provider permits downloading or offline caching.
@@ -129,9 +189,13 @@ class DownloadsController extends ChangeNotifier {
         throw ProviderException(track.providerId);
       }
       final int total = response.contentLength ?? 0;
-      final String ext = _extensionFor(url);
+      final (String ext, String mime) =
+          _formatFor(url, response.headers['content-type']);
       final String safeName = track.id.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_');
-      final File file = File('${_dir!.path}/$safeName$ext');
+      // Download to a private temp file first; it is exported into the public
+      // Music/Kalpkrut Beats folder (MediaStore) once complete.
+      final Directory tmpDir = await getTemporaryDirectory();
+      final File file = File('${tmpDir.path}/kb_$safeName$ext.part');
 
       final IOSink sink = file.openWrite();
       int received = 0;
@@ -145,9 +209,12 @@ class DownloadsController extends ChangeNotifier {
       await sink.flush();
       await sink.close();
 
+      final String finalPath =
+          await _publishFile(file, track, safeName, ext, mime);
+
       final DownloadRecord record = DownloadRecord(
         track: track.toCompact(),
-        filePath: file.path,
+        filePath: finalPath,
         sizeBytes: received,
         qualityTier: _settings.downloadQuality.label,
         downloadedAt: DateTime.now(),
@@ -199,6 +266,95 @@ class DownloadsController extends ChangeNotifier {
       error: error,
     );
     notifyListeners();
+  }
+
+  static const MethodChannel _mediaChannel =
+      MethodChannel('com.kalpkrut.beats/media');
+
+  /// Moves a finished download into the public Music/Kalpkrut Beats folder so
+  /// it appears in the Files app and other players. Falls back to the app
+  /// folder if MediaStore export is unavailable.
+  Future<String> _publishFile(
+    File temp,
+    Track track,
+    String safeName,
+    String ext,
+    String mime,
+  ) async {
+    if (!kIsWeb && Platform.isAndroid) {
+      try {
+        final String niceName = _niceFileName(track, ext);
+        final String? saved = await _mediaChannel.invokeMethod<String>(
+          'saveAudioToMusic',
+          <String, dynamic>{
+            'sourcePath': temp.path,
+            'displayName': niceName,
+            'mimeType': mime,
+            'title': track.title,
+            'artist': track.artistNames,
+          },
+        );
+        if (saved != null && saved.isNotEmpty) {
+          try {
+            await temp.delete();
+          } catch (_) {}
+          return saved;
+        }
+      } catch (e) {
+        Logger.warn('MediaStore export failed, keeping app copy', error: e);
+      }
+    }
+    // Fallback: keep in the app download folder.
+    final File dest = File('${_dir!.path}/$safeName$ext');
+    try {
+      await temp.rename(dest.path);
+    } catch (_) {
+      await temp.copy(dest.path);
+      try {
+        await temp.delete();
+      } catch (_) {}
+    }
+    return dest.path;
+  }
+
+  String _niceFileName(Track track, String ext) {
+    String clean(String s) => s
+        .replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1F]'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    final String title = clean(track.title);
+    final String artist = clean(track.artistNames);
+    String base = artist.isEmpty || artist.toLowerCase().contains('unknown')
+        ? title
+        : '$title - $artist';
+    if (base.isEmpty) base = 'Kalpkrut Beats track';
+    if (base.length > 90) base = base.substring(0, 90).trim();
+    return '$base$ext';
+  }
+
+  /// Picks file extension + MIME type from the response, then the URL.
+  (String, String) _formatFor(String url, String? contentType) {
+    final String ct = (contentType ?? '').toLowerCase();
+    if (ct.contains('mpeg') || ct.contains('mp3')) return ('.mp3', 'audio/mpeg');
+    if (ct.contains('mp4') || ct.contains('m4a')) return ('.m4a', 'audio/mp4');
+    if (ct.contains('aac')) return ('.aac', 'audio/aac');
+    if (ct.contains('ogg')) return ('.ogg', 'audio/ogg');
+    if (ct.contains('flac')) return ('.flac', 'audio/flac');
+    if (ct.contains('webm')) return ('.webm', 'audio/webm');
+    final String ext = _extensionFor(url).toLowerCase();
+    switch (ext) {
+      case '.m4a':
+      case '.mp4':
+        return ('.m4a', 'audio/mp4');
+      case '.aac':
+        return ('.aac', 'audio/aac');
+      case '.ogg':
+        return ('.ogg', 'audio/ogg');
+      case '.flac':
+        return ('.flac', 'audio/flac');
+      default:
+        return ('.mp3', 'audio/mpeg');
+    }
   }
 
   String _extensionFor(String url) {

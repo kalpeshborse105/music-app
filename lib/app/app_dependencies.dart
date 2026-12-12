@@ -26,7 +26,6 @@ import '../data/services/fcm_service.dart';
 import '../data/services/supabase_service.dart';
 import '../data/services/admob_service.dart';
 import '../data/services/usage_pulse_service.dart';
-import '../ui/screens/home_screen.dart';
 
 /// Holds every long-lived dependency. Constructed once during bootstrap so the
 /// widget tree stays free of async initialization (fast, deterministic startup,
@@ -179,7 +178,7 @@ class AppDependencies {
     await registry.initialize().catchError((Object e) {
       Logger.warn('registry init failed', error: e);
     });
-    // 2. Fresh open: clear bottom player / queue (no stale mini-player).
+    // 2. Fresh open: clean player, no auto-loaded stream / ghost session.
     await playback.resetForFreshLaunch().catchError((Object e) {
       Logger.warn('fresh launch player reset failed', error: e);
     });
@@ -205,14 +204,13 @@ class AppDependencies {
 
   Future<void> _silentCatalogWarm() async {
     try {
-      // Seed/disk first (instant). Network refresh happens inside getCatalogSections
-      // via SWR + HomeScreen.silentRefreshLatest — never block UI on forceRefresh.
+      // Warm disk/RAM quietly. Home already does its own SWR — do not force a
+      // second Home refresh here (that caused duplicate loaders / flicker).
       await Future.wait(<Future<Object>>[
-        repository.getCatalogSections(forceRefresh: true),
+        repository.getCatalogSections(forceRefresh: false),
         repository.trending(limit: 20),
         library.syncWithSupabase().then((_) => true),
       ]);
-      HomeScreen.silentRefreshLatest();
     } catch (e) {
       Logger.warn('silent catalogue warm-up skipped', error: e);
     }

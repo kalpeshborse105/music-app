@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/config/app_config.dart';
+import '../../core/constants/app_constants.dart';
 import '../../core/utils/logger.dart';
 
 /// Lightweight anonymous product pulse (install + session time).
@@ -27,6 +28,8 @@ class UsagePulseService with WidgetsBindingObserver {
   DateTime? _sessionStartedAt;
   Timer? _heartbeat;
   int _sessionSeconds = 0;
+  bool _sessionEndInFlight = false;
+  int _lastSessionEndSeconds = -1;
 
   Future<void> start() async {
     if (_started || kIsWeb) return;
@@ -97,13 +100,26 @@ class UsagePulseService with WidgetsBindingObserver {
   }
 
   Future<void> _flushSessionEnd() async {
+    if (_sessionEndInFlight) return;
     _accumulate();
     if (_sessionSeconds <= 0 && _sessionStartedAt == null) return;
-    await _post('session_end', <String, dynamic>{
-      'session_seconds': _sessionSeconds,
-    });
-    _sessionStartedAt = null;
-    _sessionSeconds = 0;
+    // Idempotent: skip duplicate flush with the same cumulative seconds.
+    if (_sessionSeconds == _lastSessionEndSeconds) {
+      _sessionStartedAt = null;
+      return;
+    }
+    _sessionEndInFlight = true;
+    final int seconds = _sessionSeconds;
+    try {
+      await _post('session_end', <String, dynamic>{
+        'session_seconds': seconds,
+      });
+      _lastSessionEndSeconds = seconds;
+      _sessionStartedAt = null;
+      _sessionSeconds = 0;
+    } finally {
+      _sessionEndInFlight = false;
+    }
   }
 
   void _accumulate() {
@@ -129,7 +145,7 @@ class UsagePulseService with WidgetsBindingObserver {
               'event': event,
               'device_id': _deviceId,
               'platform': defaultTargetPlatform.name,
-              'app_version': '1.0.28+29',
+              'app_version': AppConstants.appVersion,
               'ts': DateTime.now().toUtc().toIso8601String(),
               ...extra,
             }),

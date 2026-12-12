@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -17,6 +19,31 @@ class LanguagePreferenceSheet extends StatefulWidget {
   static Future<void> showIfNeeded(BuildContext context) async {
     final SettingsStore settings = context.read<SettingsStore>();
     if (settings.hasChosenMusicLanguages) return;
+
+    // Returning user on a new install / device: reuse the languages saved in
+    // their profile instead of asking again.
+    final LibraryController library = context.read<LibraryController>();
+    if (library.isAuthenticated) {
+      try {
+        await library
+            .refreshProfile()
+            .timeout(const Duration(seconds: 3));
+      } catch (_) {}
+      final String? saved = library.preferredLanguage;
+      if (saved != null && saved.trim().isNotEmpty) {
+        final List<String> langs = saved
+            .split(',')
+            .map((String s) => s.trim().toLowerCase())
+            .where(SettingsStore.availableMusicLanguages.contains)
+            .toList();
+        if (langs.isNotEmpty) {
+          settings.preferredLanguages = langs;
+          unawaited(HomeScreen.applyLanguagePreferences());
+          return;
+        }
+      }
+    }
+    if (!context.mounted) return;
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -63,6 +90,7 @@ class _LanguagePreferenceSheetState extends State<LanguagePreferenceSheet> {
   };
 
   late Set<String> _selected;
+  bool _saving = false;
 
   @override
   void initState() {
@@ -78,6 +106,7 @@ class _LanguagePreferenceSheetState extends State<LanguagePreferenceSheet> {
   }
 
   Future<void> _save() async {
+    if (_saving) return;
     if (_selected.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -87,33 +116,47 @@ class _LanguagePreferenceSheetState extends State<LanguagePreferenceSheet> {
       );
       return;
     }
+    setState(() => _saving = true);
     final SettingsStore settings = context.read<SettingsStore>();
-    final List<String> langs = _selected.toList();
+    final LibraryController library = context.read<LibraryController>();
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    final NavigatorState navigator = Navigator.of(context);
+
+    final List<String> before = settings.preferredLanguages.toList()..sort();
+    final List<String> langs = _selected.toList()..sort();
+    // Home already loaded the default (hindi) for a first launch, so only a
+    // real change in the selection needs a reload.
+    final bool changed = before.join(',') != langs.join(',');
+
+    // Save locally first - this is what every API call reads.
     settings.preferredLanguages = langs;
 
-    final LibraryController library = context.read<LibraryController>();
+    // Backend profile sync runs in the background (never blocks the UI).
     if (library.isAuthenticated) {
-      try {
-        await library.updateProfile(
-          displayName: library.displayName.isNotEmpty
-              ? library.displayName
-              : (library.userEmail.split('@').first),
-          preferredLanguage: langs.join(','),
-        );
-      } catch (_) {}
+      unawaited(
+        library
+            .updateProfile(
+              displayName: library.displayName.isNotEmpty
+                  ? library.displayName
+                  : (library.userEmail.split('@').first),
+              preferredLanguage: langs.join(','),
+            )
+            .catchError((Object _) {}),
+      );
     }
 
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Languages saved — refreshing Home…'),
-          duration: Duration(seconds: 2),
-        ),
-      );
-      Navigator.of(context).pop();
+    // Close right away; Home repaints the new language instantly from cache /
+    // local filter and fills the rest in the background (progress bar on top).
+    if (mounted) navigator.pop();
+    messenger.showSnackBar(
+      const SnackBar(
+        content: Text('Languages saved'),
+        duration: Duration(seconds: 2),
+      ),
+    );
+    if (changed) {
+      unawaited(HomeScreen.applyLanguagePreferences());
     }
-    // Same as Home double-tap: scroll top + refresh for new language prefs.
-    HomeScreen.applyLanguagePreferences();
   }
 
   @override
@@ -302,14 +345,36 @@ class _LanguagePreferenceSheetState extends State<LanguagePreferenceSheet> {
                           borderRadius: BorderRadius.circular(12),
                         ),
                       ),
-                      onPressed: _selected.isEmpty ? null : _save,
-                      child: const Text(
-                        'Done',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 16,
-                        ),
-                      ),
+                      onPressed: (_selected.isEmpty || _saving) ? null : _save,
+                      child: _saving
+                          ? const Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: <Widget>[
+                                SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2.2,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                                SizedBox(width: 10),
+                                Text(
+                                  'Saving…',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 16,
+                                  ),
+                                ),
+                              ],
+                            )
+                          : const Text(
+                              'Save',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 16,
+                              ),
+                            ),
                     ),
                   ),
                 ],

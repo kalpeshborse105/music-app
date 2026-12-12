@@ -11,6 +11,7 @@ import '../models/audio_quality.dart';
 import '../models/genre.dart';
 import '../models/lyrics.dart';
 import '../models/media_type.dart';
+import '../models/mixed_release.dart';
 import '../models/paged_result.dart';
 import '../models/playlist.dart';
 import '../models/provider_capabilities.dart';
@@ -414,6 +415,102 @@ class CustomApiProvider extends BaseMusicProvider {
     return const PagedResult<Track>(items: <Track>[], total: 0);
   }
 
+  /// Raw rows of the JioSaavn-style mixed "New Releases" feed
+  /// (songs + albums + playlists, language-wise). Returns null on failure.
+  Future<List<Map<String, dynamic>>?> getNewReleasesMixedRaw({
+    String? language,
+    int limit = 30,
+  }) async {
+    if (_baseUrl.isEmpty) return null;
+    final Map<String, String> qp = <String, String>{'limit': '$limit'};
+    if (language != null &&
+        language.isNotEmpty &&
+        language.toLowerCase() != 'all') {
+      qp['lang'] = language.toLowerCase();
+    }
+    try {
+      final Uri uri = Uri.parse('$_baseUrl/api/new-releases/mixed')
+          .replace(queryParameters: qp);
+      final http.Response res =
+          await http.get(uri).timeout(const Duration(seconds: 20));
+      if (res.statusCode != 200) return null;
+      final Map<String, dynamic> body =
+          jsonDecode(res.body) as Map<String, dynamic>;
+      return ((body['items'] as List<dynamic>?) ?? <dynamic>[])
+          .whereType<Map>()
+          .map((Map m) => Map<String, dynamic>.from(m))
+          .toList();
+    } catch (e) {
+      debugPrint('[CustomApiProvider] getNewReleasesMixed error: $e');
+      return null;
+    }
+  }
+
+  /// Maps one raw mixed row to a card model (null when unusable).
+  MixedRelease? mapMixedRelease(Map<String, dynamic> m) {
+    final String type = (m['type']?.toString() ?? '').toLowerCase();
+    final String rid = (m['id']?.toString() ?? '').trim();
+    final String title = (m['title']?.toString() ?? m['name']?.toString() ?? '')
+        .trim();
+    if (rid.isEmpty || title.isEmpty) return null;
+    final String art = _hiResArt(
+      m['artwork_url'] as String? ?? m['image'] as String?,
+    );
+    final String lang = (m['language']?.toString() ?? '').toLowerCase();
+    final String artist = (m['artist']?.toString() ?? '').trim();
+    final String sub = (m['subtitle']?.toString() ?? '').trim();
+    switch (type) {
+      case 'song':
+        final Track t = _mapTrack(m);
+        return MixedRelease(
+          kind: MixedReleaseKind.song,
+          id: rid,
+          title: title,
+          subtitle: artist.isNotEmpty ? artist : 'Single',
+          language: lang,
+          artworkUrl: art.isEmpty ? null : art,
+          track: t,
+        );
+      case 'album':
+        return MixedRelease(
+          kind: MixedReleaseKind.album,
+          id: rid,
+          title: title,
+          subtitle: artist.isNotEmpty ? 'Album · $artist' : 'Album',
+          language: lang,
+          artworkUrl: art.isEmpty ? null : art,
+          album: Album(
+            id: 'custom_api:album:$rid',
+            providerId: id,
+            providerAlbumId: rid,
+            title: title,
+            artists: artist.isEmpty
+                ? const <Artist>[]
+                : <Artist>[
+                    Artist(
+                      id: 'custom_api:artist:$artist',
+                      providerId: id,
+                      providerArtistId: artist,
+                      name: artist,
+                    ),
+                  ],
+            artworkUrl: art.isEmpty ? null : art,
+            year: int.tryParse(m['year']?.toString() ?? ''),
+          ),
+        );
+      case 'playlist':
+        return MixedRelease(
+          kind: MixedReleaseKind.playlist,
+          id: rid,
+          title: title,
+          subtitle: sub.isNotEmpty ? sub : 'Playlist',
+          language: lang,
+          artworkUrl: art.isEmpty ? null : art,
+        );
+    }
+    return null;
+  }
+
   /// Returns JioSaavn recommendations for a seed track.
   /// Uses the backend's /api/related endpoint which calls reco.getreco.
   /// Requires a seed track ID; without one, returns an honest empty list.
@@ -460,13 +557,29 @@ class CustomApiProvider extends BaseMusicProvider {
           name: artistName,
         ),
       ],
-      album: Album(
-        id: 'custom_api:album:$trackId',
-        providerId: id,
-        providerAlbumId: trackId,
-        title: item['album'] as String? ?? 'Single',
-        artworkUrl: artworkUrl.isEmpty ? null : artworkUrl,
-      ),
+      album: () {
+        // Use the REAL album id (not the track id) so tapping an album card
+        // loads that album's tracks instead of "No tracks available".
+        final String albumId = (item['album_id']?.toString() ?? '').trim();
+        final String albumKey = albumId.isNotEmpty ? albumId : trackId;
+        return Album(
+          id: 'custom_api:album:$albumKey',
+          providerId: id,
+          providerAlbumId: albumKey,
+          title: item['album'] as String? ?? 'Single',
+          artists: artistName.isEmpty
+              ? const <Artist>[]
+              : <Artist>[
+                  Artist(
+                    id: 'custom_api:artist:$artistName',
+                    providerId: id,
+                    providerArtistId: artistName,
+                    name: artistName,
+                  ),
+                ],
+          artworkUrl: artworkUrl.isEmpty ? null : artworkUrl,
+        );
+      }(),
       duration: Duration(milliseconds: durationMs),
       artworkUrl: artworkUrl.isEmpty ? null : artworkUrl,
       explicit: false,
@@ -834,11 +947,19 @@ class CustomApiProvider extends BaseMusicProvider {
   }
 
   /// Fast detail GET — uses server song cache (no full Jio re-resolve).
-  Future<Map<String, dynamic>?> getCatalogSectionDetail(String key) async {
+  Future<Map<String, dynamic>?> getCatalogSectionDetail(
+    String key, {
+    String? lang,
+  }) async {
     if (_baseUrl.isEmpty || key.trim().isEmpty) return null;
     try {
       final String encodedKey = Uri.encodeComponent(key);
-      final Uri uri = Uri.parse('$_baseUrl/api/catalog/sections/$encodedKey');
+      final Map<String, String> query = <String, String>{};
+      if (lang != null && lang.isNotEmpty && lang.toLowerCase() != 'all') {
+        query['lang'] = lang;
+      }
+      final Uri uri = Uri.parse('$_baseUrl/api/catalog/sections/$encodedKey')
+          .replace(queryParameters: query.isEmpty ? null : query);
       final http.Response res = await http.get(
         uri,
         headers: _buildHeaders(),

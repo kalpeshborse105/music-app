@@ -198,19 +198,48 @@ _CATALOG_ITEMS_CACHE = {}
 _CATALOG_SECTIONS_MEM = {"at": 0, "synced_at": 0, "data": None}
 
 
+# Per-key single-flight: concurrent misses share one upstream producer call.
+_CACHE_INFLIGHT = {}
+_CACHE_INFLIGHT_COND = threading.Condition(_CACHE_LOCK)
+
+
 def cached(key, ttl, producer):
-    """TTL cache with stale-fallback. Returns cached/fresh value or stale fallback dict."""
+    """TTL cache with stale-fallback + per-key single-flight coalescing."""
     now = time.time()
-    hit = _CACHE.get(key)
-    if hit and now - hit[0] < ttl:
-        return hit[1]  # fresh
+    with _CACHE_LOCK:
+        hit = _CACHE.get(key)
+        if hit and now - hit[0] < ttl:
+            return hit[1]  # fresh
+
+        if key in _CACHE_INFLIGHT:
+            deadline = time.time() + 30.0
+            while key in _CACHE_INFLIGHT:
+                remaining = deadline - time.time()
+                if remaining <= 0:
+                    break
+                _CACHE_INFLIGHT_COND.wait(timeout=remaining)
+            hit = _CACHE.get(key)
+            if hit and time.time() - hit[0] < ttl:
+                return hit[1]
+            if hit:
+                return hit[1]
+
+        _CACHE_INFLIGHT[key] = True
+
     t_start = time.time()
+    value = None
     try:
         value = producer()
     except Exception as exc:
         print(f"[cache:{key}] producer error: {exc}")
         value = None
+    finally:
+        with _CACHE_LOCK:
+            _CACHE_INFLIGHT.pop(key, None)
+            _CACHE_INFLIGHT_COND.notify_all()
+
     elapsed = round(time.time() - t_start, 3)
+    now = time.time()
     if value is not None and value != [] and value != {}:
         with _CACHE_LOCK:
             if len(_CACHE) >= _CACHE_MAX:
@@ -218,10 +247,10 @@ def cached(key, ttl, producer):
                     _CACHE.pop(old_key, None)
             _CACHE[key] = (now, value)
         return value
-    # Producer failed — return stale data if available, marked as stale
+
+    hit = _CACHE.get(key)
     if hit:
         stale_val = hit[1]
-        # Attach stale marker to dict payloads; leave lists/primitives as-is
         if isinstance(stale_val, dict) and not stale_val.get("_stale"):
             stale_val = dict(stale_val)
             stale_val["_stale"] = True
@@ -5483,21 +5512,33 @@ def api_analytics_event():
         device["first_seen"] = device.get("first_seen") or now
     elif event == "session_start":
         device["sessions"] = int(device.get("sessions") or 0) + 1
+        device["_open_session_seconds"] = 0
+        device.pop("_session_closed", None)
     elif event in ("heartbeat", "session_end"):
         try:
             add_sec = max(0, int(body.get("session_seconds") or 0))
         except Exception:
             add_sec = 0
-        # Heartbeats send cumulative session seconds — store max observed per session window lightly
+        # Client sends cumulative session seconds. Persist only the delta so
+        # heartbeat 300 + session_end 350 => +350 total, never 650.
+        # Ignore stale heartbeats after session_end until the next session_start.
+        if event == "heartbeat" and device.get("_session_closed"):
+            add_sec = 0
         if add_sec > 0:
             prev = int(device.get("_open_session_seconds") or 0)
-            delta = max(0, add_sec - prev) if event == "heartbeat" else add_sec
+            delta = max(0, add_sec - prev)
             if event == "session_end":
-                delta = add_sec
+                end_key = f"{int(device.get('sessions') or 0)}:{add_sec}"
+                if device.get("_last_session_end_key") == end_key:
+                    delta = 0
+                else:
+                    device["_last_session_end_key"] = end_key
                 device["_open_session_seconds"] = 0
+                device["_session_closed"] = True
             else:
                 device["_open_session_seconds"] = add_sec
-            device["total_seconds"] = int(device.get("total_seconds") or 0) + delta
+            if delta > 0:
+                device["total_seconds"] = int(device.get("total_seconds") or 0) + delta
 
     devices[device_id] = device
     # Cap device map

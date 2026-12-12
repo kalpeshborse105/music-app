@@ -11,6 +11,7 @@ import '../../core/utils/formatters.dart';
 import '../../data/music_repository.dart';
 import '../../data/services/supabase_service.dart';
 import '../../domain/models/catalog_section.dart';
+import '../../domain/models/history_entry.dart';
 import '../../domain/models/paged_result.dart';
 import '../../domain/models/track.dart';
 import '../../domain/playback/playback_controller.dart';
@@ -18,12 +19,15 @@ import '../../state/library_controller.dart';
 import '../services/track_actions.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_spacing.dart';
+import '../layout/shell_bottom_inset.dart';
 import '../widgets/app_sheets.dart';
 import '../widgets/cards.dart';
 import '../widgets/glass_card.dart';
+import '../widgets/admob_native_card.dart';
 import '../widgets/inline_ad_slot.dart';
-import '../widgets/admob_banner_card.dart';
 import '../widgets/language_preference_sheet.dart';
+import '../widgets/new_releases_shelf.dart';
+import '../../data/services/admob_service.dart';
 import '../widgets/state_views.dart';
 import '../widgets/track_tile.dart';
 import '../../domain/models/advertisement.dart';
@@ -47,6 +51,19 @@ class HomeScreen extends StatefulWidget {
     _activeState?._onScrollToTop();
   }
 
+  /// Home re-tap: jump to top without refetch / loading flash.
+  static void scrollToTopOnly() {
+    _activeState?._scrollToTopOnly();
+  }
+
+  /// Bottom-nav Home: vertical top + horizontal shelves back to first card.
+  static void resetViewport() {
+    final _HomeScreenState? state = _activeState;
+    if (state == null) return;
+    state._resetHorizontalShelvesOnly();
+    state._scrollToTopOnly(jump: true);
+  }
+
   static void resetToDefaultAndRefresh() {
     _activeState?._resetToDefault();
   }
@@ -56,9 +73,16 @@ class HomeScreen extends StatefulWidget {
     _activeState?._silentBackgroundRefresh();
   }
 
-  /// After language Done — reload catalogue + trending for new prefs (no pull).
-  static void applyLanguagePreferences() {
-    _activeState?._applyLanguagePreferences();
+  /// After language Save — reload catalogue + trending for new prefs (no pull).
+  static Future<void> applyLanguagePreferences() async {
+    final _HomeScreenState? state = _activeState;
+    if (state == null) return;
+    await state._applyLanguagePreferences();
+  }
+
+  /// Reset horizontal shelves to the first card (tab leave / return).
+  static void resetHorizontalShelves() {
+    _activeState?._resetHorizontalShelvesOnly();
   }
 
   @override
@@ -66,19 +90,47 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
-  /// Home tab re-tap / switch-to-Home: vertical top + horizontal shelves to start + refresh.
+  /// Explicit reset (language change / rare callers): shelves to start + soft SWR.
   void _resetToDefault() {
     if (!mounted) return;
     setState(() {
-      // Bump keys so every horizontal shelf ListView rebuilds at offset 0.
       _shelfEpoch++;
     });
-    _onScrollToTop();
+    _scrollToTopOnly();
+    unawaited(_silentBackgroundRefresh());
+  }
+
+  void _resetHorizontalShelvesOnly() {
+    if (!mounted) return;
+    setState(() => _shelfEpoch++);
+  }
+
+  void _scrollToTopOnly({bool jump = false}) {
+    void go() {
+      if (!_scrollController.hasClients) return;
+      if (jump) {
+        _scrollController.jumpTo(0);
+        return;
+      }
+      unawaited(
+        _scrollController.animateTo(
+          0,
+          duration: const Duration(milliseconds: 280),
+          curve: Curves.easeOut,
+        ),
+      );
+    }
+
+    // IndexedStack can restore after frame — jump after layout if needed.
+    go();
+    if (jump) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => go());
+    }
   }
 
   late Future<List<CatalogSection>> _catalogSectionsFuture;
+  List<CatalogSection>? _lastCatalogSections;
   bool _initialized = false;
-  DateTime? _lastResumeCatalogRefreshAt;
 
   final ScrollController _scrollController = ScrollController();
   final List<Track> _infiniteTracks = <Track>[];
@@ -88,6 +140,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   int _currentOffset = 0;
   /// Incremented to force horizontal shelves back to the first item.
   int _shelfEpoch = 0;
+
+  /// Shared in-flight Home refresh — concurrent callers await the same Future.
+  Future<void>? _refreshInFlight;
+  bool _refreshReloadTracksPending = false;
 
   @override
   void initState() {
@@ -103,23 +159,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final AppLifecycleState? prev = _lastLifecycle;
     _lastLifecycle = state;
-    // Warm reopen after background: reset Home scroll to top (ideal start).
-    if (state == AppLifecycleState.resumed &&
-        (prev == AppLifecycleState.paused ||
-            prev == AppLifecycleState.hidden ||
-            prev == AppLifecycleState.detached)) {
-      if (_scrollController.hasClients && _scrollController.offset > 0) {
-        _scrollController.jumpTo(0);
-      }
-    }
+    // Preserve scroll. One soft backend refresh when returning from background
+    // / exit — in-flight coalesce prevents duplicate loaders.
     if (state != AppLifecycleState.resumed || !_initialized) return;
-    final DateTime now = DateTime.now();
-    final DateTime? last = _lastResumeCatalogRefreshAt;
-    // Debounce: replace disk/RAM catalogue cache when user reopens the app.
-    if (last != null && now.difference(last) < const Duration(seconds: 20)) {
+    if (prev != AppLifecycleState.paused &&
+        prev != AppLifecycleState.hidden &&
+        prev != AppLifecycleState.detached) {
       return;
     }
-    _lastResumeCatalogRefreshAt = now;
     unawaited(_silentBackgroundRefresh());
   }
 
@@ -137,14 +184,43 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     await _silentBackgroundRefresh();
   }
 
+  /// True while shelves are re-fetched for a new language selection.
+  bool _langRefreshing = false;
+
+  /// Next refresh may use the per-language disk cache (language switch).
+  bool _refreshPreferCachePending = false;
+
   Future<void> _applyLanguagePreferences() async {
     if (!mounted) return;
-    // Same feel as Home double-tap: top + horizontal shelves reset + refresh.
+    final MusicRepository repo = context.read<MusicRepository>();
+    final String langCsv = context.read<SettingsStore>().preferredLanguagesCsv;
+
+    // 1) Never show another language's data. Use this language's cached copy
+    //    when we have one (instant); otherwise show a real loader that is
+    //    replaced as soon as the correct data arrives.
+    final List<Track> cachedTrending =
+        repo.readTrendingHomeCache(language: langCsv);
+    final List<CatalogSection>? cachedShelves =
+        repo.peekCatalogSections(lang: langCsv);
+    final Completer<List<CatalogSection>> shelvesGate =
+        Completer<List<CatalogSection>>();
     setState(() {
       _shelfEpoch++;
-      _infiniteTracks.clear();
-      _currentOffset = 0;
+      _langRefreshing = true;
+      _infiniteTracks
+        ..clear()
+        ..addAll(cachedTrending);
+      _currentOffset = _infiniteTracks.length;
       _hasMore = true;
+      if (cachedShelves != null) {
+        _lastCatalogSections = cachedShelves;
+        _catalogSectionsFuture =
+            Future<List<CatalogSection>>.value(cachedShelves);
+      } else {
+        // No FutureBuilder initialData + pending future => skeleton loader.
+        _lastCatalogSections = null;
+        _catalogSectionsFuture = shelvesGate.future;
+      }
     });
     if (_scrollController.hasClients) {
       unawaited(
@@ -155,24 +231,71 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         ),
       );
     }
-    await _silentBackgroundRefresh(reloadTracks: true);
+
+    // 2) Fetch the new language in the background (catalogue + trending in
+    //    parallel, shelves paint as soon as they arrive).
+    _refreshPreferCachePending = true;
+    try {
+      await _silentBackgroundRefresh(reloadTracks: true);
+    } finally {
+      // Never leave the loader up if the fetch failed.
+      if (!shelvesGate.isCompleted) {
+        shelvesGate.complete(_lastCatalogSections ?? <CatalogSection>[]);
+      }
+      if (mounted) setState(() => _langRefreshing = false);
+    }
   }
 
+  /// Bumped to make the New Releases shelf re-fetch.
+  int _newReleasesTick = 0;
+
   /// Fetch latest catalogue without blocking or flashing the UI.
-  Future<void> _silentBackgroundRefresh({bool reloadTracks = false}) async {
+  Future<void> _silentBackgroundRefresh({bool reloadTracks = false}) {
+    if (reloadTracks) _refreshReloadTracksPending = true;
+    final Future<void>? existing = _refreshInFlight;
+    if (existing != null) return existing;
+    final Future<void> run = _runSilentBackgroundRefresh().whenComplete(() {
+      _refreshInFlight = null;
+    });
+    _refreshInFlight = run;
+    return run;
+  }
+
+  Future<void> _runSilentBackgroundRefresh() async {
     if (!mounted) return;
+    final bool reloadTracks =
+        _refreshReloadTracksPending || _infiniteTracks.isEmpty;
+    _refreshReloadTracksPending = false;
     try {
       final MusicRepository repo = context.read<MusicRepository>();
       final LibraryController library = context.read<LibraryController>();
       final String langCsv =
           context.read<SettingsStore>().preferredLanguagesCsv;
-      // Bypass disk cache, but do NOT hard-refresh every Jio shelf (that stalls Home).
+      final bool preferCache = _refreshPreferCachePending;
+      _refreshPreferCachePending = false;
+
+      // Trending starts immediately, in parallel with the shelves.
+      final Future<void> tracksFuture = reloadTracks
+          ? _loadInitialTracks()
+          : _loadInitialTracks(preserveExisting: true);
+
+      // Language switch: use this language's disk cache when present.
+      // Normal refresh: bypass disk cache, but do NOT hard-refresh every Jio
+      // shelf (that stalls Home).
       List<CatalogSection> fresh = await repo.getCatalogSections(
-        forceRefresh: true,
+        forceRefresh: !preferCache,
         lang: langCsv,
       );
-      // Hydrate empty shelves (TRACK rows + Daily Mix cards) from detail cache
-      // so Home never shows a fake count with zero openable tracks.
+      if (!mounted) return;
+      // Paint shelves right away; thin ones fill in below.
+      setState(() {
+        _catalogSectionsFuture = Future<List<CatalogSection>>.value(fresh);
+        // Normal refresh also re-fetches New Releases (language switch does
+        // it by itself through the language param).
+        if (!preferCache) _newReleasesTick++;
+      });
+
+      // Hydrate empty shelves with bounded concurrency, painting per batch.
       final List<CatalogSection> thinShelves = fresh
           .where(
             (CatalogSection s) =>
@@ -180,37 +303,43 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 s.items.isEmpty &&
                 s.sourceUrl.trim().isNotEmpty,
           )
-          .take(8)
+          .take(12)
           .toList();
       if (thinShelves.isNotEmpty) {
-        final List<CatalogSection> hydrated = <CatalogSection>[];
-        for (final CatalogSection s in thinShelves) {
-          try {
-            final CatalogSection? full =
-                await repo.getCatalogSectionDetail(s.sectionKey);
-            hydrated.add(
-              (full != null && full.items.isNotEmpty) ? full : s,
-            );
-          } catch (_) {
-            hydrated.add(s);
+        final Map<String, CatalogSection> byKey = <String, CatalogSection>{};
+        const int concurrency = 4;
+        for (int i = 0; i < thinShelves.length; i += concurrency) {
+          final List<CatalogSection> batch = thinShelves.sublist(
+            i,
+            (i + concurrency).clamp(0, thinShelves.length),
+          );
+          final List<CatalogSection?> results = await Future.wait(
+            batch.map((CatalogSection s) async {
+              try {
+                final CatalogSection? full =
+                    await repo.getCatalogSectionDetail(
+                  s.sectionKey,
+                  lang: langCsv,
+                );
+                return (full != null && full.items.isNotEmpty) ? full : s;
+              } catch (_) {
+                return s;
+              }
+            }),
+          );
+          for (final CatalogSection? s in results) {
+            if (s != null) byKey[s.sectionKey] = s;
           }
+          if (!mounted) return;
+          fresh = fresh
+              .map((CatalogSection s) => byKey[s.sectionKey] ?? s)
+              .toList();
+          setState(() {
+            _catalogSectionsFuture = Future<List<CatalogSection>>.value(fresh);
+          });
         }
-        final Map<String, CatalogSection> byKey = <String, CatalogSection>{
-          for (final CatalogSection s in hydrated) s.sectionKey: s,
-        };
-        fresh = fresh
-            .map((CatalogSection s) => byKey[s.sectionKey] ?? s)
-            .toList();
       }
-      if (!mounted) return;
-      setState(() {
-        _catalogSectionsFuture = Future<List<CatalogSection>>.value(fresh);
-      });
-      if (reloadTracks || _infiniteTracks.isEmpty) {
-        await _loadInitialTracks();
-      } else {
-        unawaited(_loadInitialTracks(preserveExisting: true));
-      }
+      await tracksFuture;
       unawaited(library.syncWithSupabase());
     } catch (e) {
       debugPrint('[HomeScreen] silent refresh skipped: $e');
@@ -218,25 +347,27 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   void _onScrollToTop() {
-    if (_scrollController.hasClients) {
-      _scrollController.animateTo(
-        0,
-        duration: const Duration(milliseconds: 350),
-        curve: Curves.easeOut,
-      );
-    }
-    _refreshData();
+    _scrollToTopOnly();
+    // Pull-to-refresh / explicit scroll-refresh only — soft merge, no wipe.
+    unawaited(_silentBackgroundRefresh());
   }
 
   Future<void> _loadInitialTracks({bool preserveExisting = false}) async {
     if (_isLoadingInitial) return;
-    setState(() {
-      _isLoadingInitial = true;
-      if (!preserveExisting) {
-        _currentOffset = 0;
-        _hasMore = true;
-      }
-    });
+    // Only flash the trending spinner when we have nothing to show yet.
+    final bool showSpinner = !preserveExisting || _infiniteTracks.isEmpty;
+    if (showSpinner && mounted) {
+      setState(() {
+        _isLoadingInitial = true;
+        if (!preserveExisting) {
+          _currentOffset = 0;
+          _hasMore = true;
+        }
+      });
+    } else if (!preserveExisting) {
+      _currentOffset = 0;
+      _hasMore = true;
+    }
     try {
       final MusicRepository repo = context.read<MusicRepository>();
       final String langCsv =
@@ -249,11 +380,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       if (mounted) {
         setState(() {
           if (paged.items.isNotEmpty) {
-            _currentOffset = paged.items.length;
-            _infiniteTracks
-              ..clear()
-              ..addAll(paged.items);
-            _hasMore = paged.hasMore || paged.items.isNotEmpty;
+            if (preserveExisting && _infiniteTracks.isNotEmpty) {
+              _mergeTracksById(paged.items);
+              if (_currentOffset < _infiniteTracks.length) {
+                _currentOffset = _infiniteTracks.length;
+              }
+              _hasMore = paged.hasMore || _infiniteTracks.isNotEmpty;
+            } else {
+              _currentOffset = paged.items.length;
+              _infiniteTracks
+                ..clear()
+                ..addAll(paged.items);
+              _hasMore = paged.hasMore || paged.items.isNotEmpty;
+            }
           } else if (!preserveExisting && _infiniteTracks.isEmpty) {
             _hasMore = true;
           }
@@ -264,6 +403,24 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       if (mounted) setState(() => _hasMore = true);
     } finally {
       if (mounted) setState(() => _isLoadingInitial = false);
+    }
+  }
+
+  /// Merge refreshed page into the existing list by stable track id.
+  /// Updates matching rows in place; appends unseen ids without clearing.
+  void _mergeTracksById(List<Track> fresh) {
+    final Map<String, int> indexById = <String, int>{
+      for (int i = 0; i < _infiniteTracks.length; i++)
+        _infiniteTracks[i].id: i,
+    };
+    for (final Track t in fresh) {
+      final int? at = indexById[t.id];
+      if (at != null) {
+        _infiniteTracks[at] = t;
+      } else {
+        indexById[t.id] = _infiniteTracks.length;
+        _infiniteTracks.add(t);
+      }
     }
   }
 
@@ -323,12 +480,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       final MusicRepository repo = context.read<MusicRepository>();
       final String langCsv =
           context.read<SettingsStore>().preferredLanguagesCsv;
-      // Cache-first: paint local catalogue + last trending page immediately.
+      // Cache-first: paint disk/RAM immediately; one deferred SWR (no double fetch).
       _catalogSectionsFuture = repo.getCatalogSections(
         forceRefresh: false,
         lang: langCsv,
       );
-      final List<Track> cachedTrending = repo.readTrendingHomeCache();
+      final List<Track> cachedTrending =
+          repo.readTrendingHomeCache(language: langCsv);
       if (cachedTrending.isNotEmpty) {
         _infiniteTracks
           ..clear()
@@ -336,9 +494,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         _currentOffset = cachedTrending.length;
         _hasMore = true;
       }
-      _loadInitialTracks(preserveExisting: cachedTrending.isNotEmpty);
+      // Single soft refresh after first frame — avoid parallel _loadInitial + SWR.
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        _silentBackgroundRefresh();
+        if (!mounted) return;
+        if (_infiniteTracks.isEmpty) {
+          unawaited(_loadInitialTracks());
+        }
+        unawaited(_silentBackgroundRefresh());
       });
     }
   }
@@ -347,7 +509,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final MusicRepository repo = context.read<MusicRepository>();
     final LibraryController library = context.watch<LibraryController>();
-    final PlaybackController playback = context.watch<PlaybackController>();
+    // Only rebuild Home when the playing track identity changes — not on
+    // every progress tick (progress lives on PlaybackController.progress).
+    final String? playingTrackId = context.select<PlaybackController, String?>(
+      (PlaybackController p) => p.isPlaying ? p.currentTrack?.id : null,
+    );
     final bool isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
@@ -416,9 +582,26 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     child: _buildGreeting(context),
                   ),
 
+                  // Recent Playing — before New Releases / admin shelves
+                  if (library.history.isNotEmpty)
+                    SliverToBoxAdapter(
+                      key: ValueKey<String>('home-recent-$_shelfEpoch'),
+                      child: _buildRecentPlayingShelf(context, library),
+                    ),
+
                   const SliverToBoxAdapter(
                     child: InlineAdSlot(
                       placement: Advertisement.placementHomePostRecent,
+                    ),
+                  ),
+
+                  // New Releases — songs + albums + playlists mixed, language-wise
+                  SliverToBoxAdapter(
+                    child: NewReleasesShelf(
+                      language: context.select<SettingsStore, String>(
+                        (SettingsStore s) => s.preferredLanguagesCsv,
+                      ),
+                      refreshTick: _newReleasesTick,
                     ),
                   ),
 
@@ -435,18 +618,39 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       child: _buildFollowedArtistsBar(context, library, repo),
                     ),
 
+                  // AdMob native — end of all shelves / followed artists, right
+                  // before Trending (collapses until filled).
+                  const SliverToBoxAdapter(
+                    child: AdMobNativeCard(
+                      placement: AdNativePlacement.home,
+                    ),
+                  ),
+
                   // Fresh releases / trending tracks first — then in-feed banner.
                   SliverToBoxAdapter(
-                    child: _buildBottomTrendingBlast(context, playback),
+                    child: _buildBottomTrendingBlast(context, playingTrackId),
                   ),
-                  const SliverToBoxAdapter(
-                    child: AdMobBannerCard(),
-                  ),
-                  const SliverToBoxAdapter(child: SizedBox(height: 28)),
+                  SliverToBoxAdapter(child: ShellBottomInset.spacer(context)),
                 ],
               ),
             ),
           ),
+          if (_langRefreshing)
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: SafeArea(
+                bottom: false,
+                child: LinearProgressIndicator(
+                  minHeight: 2,
+                  color: isDark
+                      ? AppColors.secondary
+                      : AppColors.lightSecondaryAccent,
+                  backgroundColor: Colors.transparent,
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -751,6 +955,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      useRootNavigator: true,
+      clipBehavior: Clip.antiAlias,
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+        maxWidth: MediaQuery.sizeOf(context).width,
+      ),
       backgroundColor: isDark
           ? AppColors.surfaceContainerHigh
           : AppColors.lightSurface,
@@ -762,7 +972,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       builder: (BuildContext ctx) {
         return SafeArea(
           child: Padding(
-            padding: const EdgeInsets.all(AppSpacing.lg),
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              AppSpacing.lg,
+              AppSpacing.lg,
+              AppSpacing.md,
+            ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -800,6 +1015,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   Flexible(
                     child: ListView.separated(
                       shrinkWrap: true,
+                      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
                       itemCount: notes.length,
                       separatorBuilder: (_, __) => const SizedBox(height: 10),
                       itemBuilder: (BuildContext _, int i) {
@@ -903,15 +1119,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    Text(
-                      title,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 13,
+                    Expanded(
+                      child: Text(
+                        title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13,
+                        ),
                       ),
                     ),
+                    const SizedBox(width: 8),
                     Text(
                       timestamp,
                       style: TextStyle(color: context.textMuted, fontSize: 10),
@@ -921,6 +1142,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 const SizedBox(height: 3),
                 Text(
                   message,
+                  maxLines: 8,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: context.textSecondary,
                     fontSize: 11.5,
@@ -1190,12 +1413,25 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     return const _MadeForYouSkeleton();
   }
 
+  bool _isNewReleasesSection(CatalogSection s) {
+    if (s.sourceType == 'new_releases') return true;
+    final String blob =
+        '${s.displayTitle} ${s.displayGroup} ${s.sourceUrl} ${s.sectionKey}'
+            .toLowerCase()
+            .replaceAll('_', ' ')
+            .replaceAll('-', ' ');
+    return blob.contains('new release') || blob.contains('newrelease');
+  }
+
   Widget _buildAdminCatalogSections(
     BuildContext context,
     MusicRepository repo,
   ) {
     return FutureBuilder<List<CatalogSection>>(
       future: _catalogSectionsFuture,
+      // Re-use the last shelves so rebuilds (tab switch / refresh) never flash
+      // the loading skeleton or an empty Home.
+      initialData: _lastCatalogSections,
       builder: (BuildContext context, AsyncSnapshot<List<CatalogSection>> snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting &&
             !snapshot.hasData) {
@@ -1203,6 +1439,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         }
         final List<CatalogSection> sections =
             snapshot.data ?? <CatalogSection>[];
+        if (snapshot.hasData && sections.isNotEmpty) {
+          _lastCatalogSections = sections;
+        }
         if (sections.isEmpty) {
           return const SizedBox.shrink();
         }
@@ -1211,7 +1450,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         final List<CatalogSection> regularSections = sections
             .where(
               (CatalogSection s) =>
-                  (!s.isBanner || !s.isCampaignActive) && s.isEnabled,
+                  (!s.isBanner || !s.isCampaignActive) &&
+                  s.isEnabled &&
+                  // Replaced by the live language-wise NewReleasesShelf.
+                  !_isNewReleasesSection(s),
             )
             .toList()
           ..sort(
@@ -1236,13 +1478,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           return m;
         }
 
+        final String langCsv =
+            context.read<SettingsStore>().preferredLanguagesCsv;
+
         Future<void> openSection(CatalogSection section) async {
           CatalogSection resolved = section;
           // List responses are often metadata-only — load real tracks before open.
           if (section.sourceType != 'artist' && section.items.isEmpty) {
             try {
               final CatalogSection? full =
-                  await repo.getCatalogSectionDetail(section.sectionKey);
+                  await repo.getCatalogSectionDetail(
+                section.sectionKey,
+                lang: langCsv,
+              );
               if (full != null && full.items.isNotEmpty) {
                 resolved = full;
               }
@@ -1397,17 +1645,39 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   final double shelfHeight = isArtistGroup ? 185 : 215;
                   final double cardWidth = isArtistGroup ? 130 : 148;
 
-                  Widget cardForTrack(Track track, List<Track> queue) {
+                  Widget cardForTrack(Track track, List<Track> queue, {bool preferAlbum = false}) {
+                    final bool asAlbum = preferAlbum &&
+                        track.album != null &&
+                        track.album!.title.trim().isNotEmpty;
                     return MediaCard(
-                      title: track.title,
-                      subtitle: track.artistNames,
-                      imageUrl: track.artworkUrl,
-                      fallbackIcon: Icons.music_note_rounded,
-                      badgeText: 'TRACK',
-                      badgeColor: AppColors.tertiary,
+                      title: asAlbum ? track.album!.title : track.title,
+                      subtitle: asAlbum
+                          ? (track.album!.trackCount != null &&
+                                  track.album!.trackCount! > 0
+                              ? '${track.album!.trackCount} songs · ${track.artistNames}'
+                              : 'Album · ${track.artistNames}')
+                          : track.artistNames,
+                      imageUrl: track.artworkUrl ?? track.album?.artworkUrl,
+                      fallbackIcon: asAlbum
+                          ? Icons.album_rounded
+                          : Icons.music_note_rounded,
+                      badgeText: asAlbum ? 'ALBUM' : 'TRACK',
+                      badgeColor:
+                          asAlbum ? AppColors.secondary : AppColors.tertiary,
                       width: cardWidth,
-                      onTap: () => TrackActions.play(context, track, queue: queue),
-                      onPlay: () => TrackActions.play(context, track, queue: queue),
+                      onTap: () {
+                        if (asAlbum && track.album != null) {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => AlbumScreen(album: track.album!),
+                            ),
+                          );
+                        } else {
+                          TrackActions.play(context, track, queue: queue);
+                        }
+                      },
+                      onPlay: () =>
+                          TrackActions.play(context, track, queue: queue),
                     );
                   }
 
@@ -1490,7 +1760,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         if (resolved.items.isEmpty) {
                           try {
                             final CatalogSection? full =
-                                await repo.getCatalogSectionDetail(sec.sectionKey);
+                                await repo.getCatalogSectionDetail(
+                              sec.sectionKey,
+                              lang: langCsv,
+                            );
                             if (full != null && full.items.isNotEmpty) {
                               resolved = full;
                             }
@@ -1515,6 +1788,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     final String title = trackSection.displayTitle.isNotEmpty
                         ? trackSection.displayTitle
                         : groupTitle;
+                    final String blob =
+                        '${trackSection.displayTitle} ${trackSection.displayGroup} ${trackSection.sourceType} ${trackSection.sourceUrl}'
+                            .toLowerCase();
+                    final bool preferAlbum = trackSection.sourceType ==
+                            'new_releases' ||
+                        blob.contains('new release') ||
+                        blob.contains('new-releases');
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
@@ -1539,7 +1819,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           rowHeight: shelfHeight,
                           itemWidth: cardWidth,
                           itemBuilder: (BuildContext cardCtx, int i) =>
-                              cardForTrack(tracks[i], tracks),
+                              cardForTrack(
+                            tracks[i],
+                            tracks,
+                            preferAlbum: preferAlbum,
+                          ),
                         ),
                       ],
                     );
@@ -1672,6 +1956,90 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  Widget _buildRecentPlayingShelf(
+    BuildContext context,
+    LibraryController library,
+  ) {
+    final List<HistoryEntry> entries = library.history.take(24).toList();
+    if (entries.isEmpty) return const SizedBox.shrink();
+    const double cardWidth = 148;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        SectionHeader(
+          title: 'Recent Playing',
+          subtitle: 'Pick up where you left off',
+          trailing: TextButton(
+            onPressed: () async {
+              await library.clearHistory();
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Recent playing cleared'),
+                    duration: Duration(seconds: 2),
+                  ),
+                );
+              }
+            },
+            child: const Text(
+              'Clear',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ),
+        SizedBox(
+          height: 215,
+          child: ListView.separated(
+            key: ValueKey<String>('recent-h-$_shelfEpoch'),
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+            itemCount: entries.length,
+            separatorBuilder: (_, __) => const SizedBox(width: AppSpacing.md),
+            itemBuilder: (BuildContext ctx, int i) {
+              final HistoryEntry h = entries[i];
+              final Track track = h.track;
+              final bool asAlbum =
+                  track.album != null && (track.album!.title.trim().isNotEmpty);
+              final String title =
+                  asAlbum ? track.album!.title : track.title;
+              final String subtitle = asAlbum
+                  ? (track.album!.trackCount != null &&
+                          track.album!.trackCount! > 0
+                      ? '${track.album!.trackCount} songs · ${track.artistNames}'
+                      : 'Album · ${track.artistNames}')
+                  : track.artistNames;
+              final List<Track> queue =
+                  entries.map((HistoryEntry e) => e.track).toList();
+              return MediaCard(
+                title: title,
+                subtitle: subtitle,
+                imageUrl: track.artworkUrl ?? track.album?.artworkUrl,
+                badgeText: asAlbum ? 'ALBUM' : 'TRACK',
+                badgeColor:
+                    asAlbum ? AppColors.secondary : AppColors.tertiary,
+                width: cardWidth,
+                onTap: () {
+                  if (asAlbum && track.album != null) {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => AlbumScreen(album: track.album!),
+                      ),
+                    );
+                  } else {
+                    TrackActions.play(context, track, queue: queue);
+                  }
+                },
+                onPlay: () => TrackActions.play(context, track, queue: queue),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: AppSpacing.md),
+      ],
+    );
+  }
+
   Widget _buildFollowedArtistsBar(
     BuildContext context,
     LibraryController library,
@@ -1792,7 +2160,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// Infinite song list after admin catalogue — loads more on scroll.
   Widget _buildBottomTrendingBlast(
     BuildContext context,
-    PlaybackController playback,
+    String? playingTrackId,
   ) {
     final List<Track> tracks = _infiniteTracks;
 
@@ -1815,7 +2183,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 : null,
           ),
           const SizedBox(height: 6),
-          if (_isLoadingInitial && tracks.isEmpty)
+          if ((_isLoadingInitial || _refreshInFlight != null) && tracks.isEmpty)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 28),
               child: Center(
@@ -1845,8 +2213,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     index: i,
                     track: tracks[i],
                     dense: false,
-                    isPlaying: playback.currentTrack?.id == tracks[i].id &&
-                        playback.isPlaying,
+                    isPlaying: playingTrackId == tracks[i].id,
                     onTap: () =>
                         TrackActions.play(context, tracks[i], queue: tracks),
                     onMenu: () => showTrackActionsSheet(context, tracks[i]),

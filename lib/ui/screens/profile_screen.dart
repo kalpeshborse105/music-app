@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/constants/app_constants.dart';
 import '../../core/storage/settings_store.dart';
 import '../../core/utils/auth_utils.dart';
 import '../../data/services/supabase_service.dart';
@@ -17,9 +18,9 @@ import '../../domain/models/audio_quality.dart';
 import '../../domain/models/history_entry.dart';
 import '../../state/downloads_controller.dart';
 import '../../state/library_controller.dart';
+import '../layout/shell_bottom_inset.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_spacing.dart';
-import '../widgets/admob_banner_card.dart';
 import '../widgets/glass_card.dart';
 import '../widgets/language_preference_sheet.dart';
 import 'admin_screen.dart';
@@ -431,10 +432,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                   ),
 
-                  const AdMobBannerCard(
-                    margin: EdgeInsets.symmetric(vertical: AppSpacing.sm),
-                  ),
-
                   // About & Legal Compliance
                   _buildSectionTitle(context, 'About Kalpkrut Beats'),
                   EchoGlassCard(
@@ -535,10 +532,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     const SizedBox(height: AppSpacing.xl),
                   ],
 
-                  // Subtle Branding Footer
+                  // Version (Play versionCode) + brand footer
                   Center(
                     child: Text(
-                      'Powered by Kalpkrut Infotech',
+                      'v${AppConstants.appVersion.split('+').first}  ·  Powered by Kalpkrut Infotech',
                       style: TextStyle(
                         fontFamily: 'Inter',
                         fontSize: 11,
@@ -549,7 +546,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                   ),
 
-                  const SizedBox(height: 24),
+                  ShellBottomInset.spacer(context),
                 ],
               ),
             ),

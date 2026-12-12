@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart';
 
 
@@ -29,7 +30,10 @@ typedef StreamResolver = Future<StreamSource> Function(Track track);
 /// built-in interruption handling (spec §36).
 class EchoAudioHandler extends BaseAudioHandler with SeekHandler {
   EchoAudioHandler({required StreamResolver resolver}) : _resolver = resolver {
-    _player = AudioPlayer();
+    // We own audio focus / duck / call handling below. just_audio's built-in
+    // handler ran in parallel (double duck + extra auto-resume), which left the
+    // volume stuck low and made music "suddenly play" after other apps.
+    _player = AudioPlayer(handleInterruptions: false);
     _init();
   }
 
@@ -66,6 +70,8 @@ class EchoAudioHandler extends BaseAudioHandler with SeekHandler {
   /// Cleared by any user pause / stop / dismiss so manual pause never auto-restarts.
   bool _shouldResumeAfterInterruption = false;
   double _volumeBeforeDuck = 1.0;
+  /// False once the user pauses while a track is still loading.
+  bool _autoplayWanted = true;
 
   /// The track currently loaded and playing in the audio player.
   Track? get activeTrack => _activeTrack;
@@ -106,6 +112,115 @@ class EchoAudioHandler extends BaseAudioHandler with SeekHandler {
     );
   }
 
+  /// Android audio-focus behaviour (same model as Spotify / JioSaavn):
+  /// * duck (short notification sound)  -> lower volume, restore exactly once
+  /// * pause (call / alarm, transient)  -> pause, resume when it ends
+  /// * unknown (other app took focus for good, e.g. YouTube / video) -> pause,
+  ///   NEVER auto-resume; the user presses play when they want music back.
+  void _onInterruption(AudioInterruptionEvent e) {
+    if (e.begin) {
+      switch (e.type) {
+        case AudioInterruptionType.duck:
+          if (!_isDucked) {
+            _isDucked = true;
+            _volumeBeforeDuck = _player.volume;
+            unawaited(_player.setVolume(
+              (_volumeBeforeDuck * 0.3).clamp(0.05, 1.0),
+            ));
+          }
+          break;
+        case AudioInterruptionType.pause:
+          _restoreDuckedVolume();
+          _shouldResumeAfterInterruption = _player.playing;
+          if (_player.playing) unawaited(_pauseForInterruption());
+          break;
+        case AudioInterruptionType.unknown:
+          _restoreDuckedVolume();
+          _shouldResumeAfterInterruption = false;
+          if (_player.playing) unawaited(_pauseForInterruption());
+          break;
+      }
+      _broadcastState();
+      return;
+    }
+
+    // Interruption ended.
+    switch (e.type) {
+      case AudioInterruptionType.duck:
+        _restoreDuckedVolume();
+        break;
+      case AudioInterruptionType.pause:
+        _restoreDuckedVolume();
+        if (_shouldResumeAfterInterruption) {
+          _shouldResumeAfterInterruption = false;
+          unawaited(play());
+        }
+        break;
+      case AudioInterruptionType.unknown:
+        _restoreDuckedVolume();
+        _shouldResumeAfterInterruption = false;
+        break;
+    }
+    _broadcastState();
+  }
+
+  bool _isDucked = false;
+
+  // ---- Phone-call watch -----------------------------------------------------
+  // Some dialers (outgoing "Calling…" screen, OEM dialers) never send an audio
+  // focus event, so music kept playing under the call. AudioManager.getMode()
+  // needs no permission: RINGTONE(1) / IN_CALL(2) = a real phone call.
+  static const MethodChannel _mediaChannel =
+      MethodChannel('com.kalpkrut.beats/media');
+  Timer? _callWatch;
+  bool _callActive = false;
+  bool _pausedForCall = false;
+
+  void _startCallWatch() {
+    if (kIsWeb || !Platform.isAndroid) return;
+    _callWatch?.cancel();
+    _callWatch = Timer.periodic(
+      const Duration(seconds: 2),
+      (_) => unawaited(_checkCallMode()),
+    );
+  }
+
+  Future<void> _checkCallMode() async {
+    // Idle app: no native call at all.
+    if (!_player.playing && !_pausedForCall) return;
+    int mode = 0;
+    try {
+      mode = await _mediaChannel.invokeMethod<int>('audioMode') ?? 0;
+    } catch (_) {
+      return;
+    }
+    final bool inCall = mode == 1 || mode == 2;
+    if (inCall && !_callActive) {
+      _callActive = true;
+      if (_player.playing) {
+        _pausedForCall = true;
+        _restoreDuckedVolume();
+        await _pauseForInterruption();
+      }
+    } else if (!inCall && _callActive) {
+      _callActive = false;
+      if (_pausedForCall) {
+        _pausedForCall = false;
+        // Only if the user did not pause/stop meanwhile and nothing else took over.
+        if (_autoplayWanted && !_player.playing) {
+          await play();
+        }
+      }
+    }
+  }
+
+  void _restoreDuckedVolume() {
+    if (!_isDucked) return;
+    _isDucked = false;
+    final double v = _volumeBeforeDuck <= 0 ? 1.0 : _volumeBeforeDuck;
+    unawaited(_player.setVolume(v));
+  }
+
   Future<void> _init() async {
     try {
       _session = await AudioSession.instance;
@@ -117,34 +232,12 @@ class EchoAudioHandler extends BaseAudioHandler with SeekHandler {
         _shouldResumeAfterInterruption = false;
         unawaited(pause());
       });
-      _interruptionSub = _session!.interruptionEventStream.listen((AudioInterruptionEvent e) {
-        if (e.begin) {
-          if (e.type == AudioInterruptionType.duck) {
-            // Other app video/music: lower volume, keep our play state.
-            _volumeBeforeDuck = _player.volume;
-            unawaited(_player.setVolume((_volumeBeforeDuck * 0.35).clamp(0.05, 1.0)));
-            return;
-          }
-          // Call / hard focus loss: pause, resume later only if we were playing.
-          _shouldResumeAfterInterruption = _player.playing;
-          if (_player.playing) {
-            unawaited(_pauseForInterruption());
-          }
-        } else {
-          if (e.type == AudioInterruptionType.duck) {
-            unawaited(_player.setVolume(_volumeBeforeDuck <= 0 ? 1.0 : _volumeBeforeDuck));
-            return;
-          }
-          if (_shouldResumeAfterInterruption) {
-            _shouldResumeAfterInterruption = false;
-            unawaited(play());
-          }
-        }
-      });
+      _interruptionSub = _session!.interruptionEventStream.listen(_onInterruption);
     } catch (e) {
       Logger.warn('AudioSession setup failed', error: e);
     }
 
+    _startCallWatch();
     _playerStateSub = _player.playerStateStream.listen(_onPlayerState);
     _positionSub = _player.positionStream.listen((_) => _emitSnapshot());
     _durationSub = _player.durationStream.listen((Duration? d) {
@@ -303,6 +396,7 @@ class EchoAudioHandler extends BaseAudioHandler with SeekHandler {
   // ---------------------------------------------------------------------------
   Future<void> _loadCurrent({Duration? position, bool autoplay = true}) async {
     final int generation = ++_loadGeneration;
+    _autoplayWanted = autoplay;
     final Track? track = queueModel.current;
     if (track == null) {
       _activeTrack = null;
@@ -371,8 +465,9 @@ class EchoAudioHandler extends BaseAudioHandler with SeekHandler {
       _activeTrack = track;
       _broadcastState();
 
-      // 5. Natural play after source is ready
-      if (autoplay) {
+      // 5. Natural play after source is ready — but never if the user paused /
+      //    closed the player while this track was still resolving.
+      if (autoplay && _autoplayWanted) {
         unawaited(_player.play().then((_) {
           if (generation != _loadGeneration) return;
           if (!_player.playing) {
@@ -455,6 +550,7 @@ class EchoAudioHandler extends BaseAudioHandler with SeekHandler {
     // starting audio again intentionally.
     final Track? t = queueModel.current;
     if (t == null) return;
+    _autoplayWanted = true;
     final bool needsLoad = _player.audioSource == null ||
         _player.processingState == ProcessingState.idle ||
         _player.processingState == ProcessingState.completed ||
@@ -472,6 +568,8 @@ class EchoAudioHandler extends BaseAudioHandler with SeekHandler {
   @override
   Future<void> pause() async {
     _shouldResumeAfterInterruption = false;
+    _pausedForCall = false;
+    _autoplayWanted = false;
     await _player.pause();
     _broadcastState();
     await onTrackEnded?.call(_activeTrack ?? queueModel.current ?? _empty, false);
@@ -547,6 +645,9 @@ class EchoAudioHandler extends BaseAudioHandler with SeekHandler {
   @override
   Future<void> stop() async {
     _shouldResumeAfterInterruption = false;
+    _pausedForCall = false;
+    _autoplayWanted = false;
+    _restoreDuckedVolume();
     _loadGeneration++;
     _activeTrack = null;
     _loadInFlight = false;
@@ -579,6 +680,8 @@ class EchoAudioHandler extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> onTaskRemoved() async {
+    // Swipe-away from Recents: fully stop (player + notification + service),
+    // exactly like build 50. A half-idle session left a ghost player behind.
     await _persistNow();
     await stop();
   }
@@ -600,11 +703,15 @@ class EchoAudioHandler extends BaseAudioHandler with SeekHandler {
       MediaControl.skipToNext,
     ];
 
+    // Always stamp updateTime so lock-screen / shade player stays in sync
+    // with in-app pause/resume (MIUI/Samsung often lag without a fresh stamp).
     playbackState.add(
       PlaybackState(
         controls: controls,
         systemActions: const <MediaAction>{
           MediaAction.seek,
+          MediaAction.seekForward,
+          MediaAction.seekBackward,
           MediaAction.setShuffleMode,
           MediaAction.setRepeatMode,
         },
@@ -613,7 +720,8 @@ class EchoAudioHandler extends BaseAudioHandler with SeekHandler {
         playing: playing,
         updatePosition: _player.position,
         bufferedPosition: _player.bufferedPosition,
-        speed: _player.speed,
+        speed: playing ? _player.speed : 0.0,
+        updateTime: DateTime.now(),
         queueIndex: queueModel.currentIndex >= 0 ? queueModel.currentIndex : null,
         errorMessage: errorMessage,
         repeatMode: _mapRepeatForService(),
@@ -695,6 +803,7 @@ class EchoAudioHandler extends BaseAudioHandler with SeekHandler {
     await _bufferedSub?.cancel();
     await _interruptionSub?.cancel();
     await _noisySub?.cancel();
+    _callWatch?.cancel();
     await _player.dispose();
     await _queueChanges.close();
     await _snapshots.close();

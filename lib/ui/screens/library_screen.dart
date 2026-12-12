@@ -1,5 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart' hide SearchController;
+import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
+import 'package:speech_to_text/speech_recognition_result.dart';
+import 'package:speech_to_text/speech_to_text.dart' as stt;
 
 import '../../data/music_repository.dart';
 import '../../domain/models/album.dart';
@@ -12,14 +17,16 @@ import '../../domain/providers/local_provider.dart';
 import '../../state/downloads_controller.dart';
 import '../../state/library_controller.dart';
 import '../../state/search_controller.dart';
+import '../layout/shell_bottom_inset.dart';
 import '../services/track_actions.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_spacing.dart';
+import '../widgets/admob_native_card.dart';
+import '../../data/services/admob_service.dart';
 import '../widgets/app_sheets.dart';
 import '../widgets/artwork.dart';
 import '../widgets/cards.dart';
 import '../widgets/glass_card.dart';
-import '../widgets/admob_banner_card.dart';
 import '../widgets/inline_ad_slot.dart';
 import '../widgets/state_views.dart';
 import '../widgets/track_tile.dart';
@@ -52,9 +59,203 @@ class _LibraryScreenState extends State<LibraryScreen>
   bool _isGridView = false;
   final TextEditingController _searchController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
+  final stt.SpeechToText _speech = stt.SpeechToText();
+  bool _speechReady = false;
+  bool _listening = false;
   List<Map<String, dynamic>> _dynamicCategories = <Map<String, dynamic>>[];
   bool _loadingCategories = false;
   AppLifecycleState? _lastLifecycle;
+
+  Future<void> _toggleVoiceSearch(SearchController search) async {
+    if (_listening) {
+      await _speech.stop();
+      if (mounted) setState(() => _listening = false);
+      return;
+    }
+    await _startGoogleStyleVoiceSearch(search);
+  }
+
+  /// Google Search-style listening sheet — stays open until Stop / result.
+  Future<void> _startGoogleStyleVoiceSearch(SearchController search) async {
+    try {
+      final PermissionStatus mic = await Permission.microphone.request();
+      if (!mic.isGranted) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Microphone permission needed for voice search'),
+          ),
+        );
+        return;
+      }
+      if (!_speechReady) {
+        _speechReady = await _speech.initialize(
+          onError: (_) {
+            if (mounted) setState(() => _listening = false);
+          },
+        );
+      }
+      if (!_speechReady) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Voice search unavailable on this device'),
+          ),
+        );
+        return;
+      }
+
+      String heard = '';
+      bool sheetOpen = true;
+      void Function(void Function())? sheetSetState;
+
+      setState(() => _listening = true);
+
+      // Keep sheet up while listening (like Google).
+      unawaited(
+        showModalBottomSheet<void>(
+          context: context,
+          isDismissible: true,
+          enableDrag: true,
+          backgroundColor: Colors.transparent,
+          builder: (BuildContext ctx) {
+            return StatefulBuilder(
+              builder: (BuildContext c, void Function(void Function()) setLocal) {
+                sheetSetState = setLocal;
+                return SafeArea(
+                  child: Container(
+                    margin: const EdgeInsets.all(16),
+                    padding: const EdgeInsets.fromLTRB(20, 22, 20, 18),
+                    decoration: BoxDecoration(
+                      color: Theme.of(ctx).brightness == Brightness.dark
+                          ? const Color(0xFF1C1C22)
+                          : Colors.white,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Container(
+                          width: 72,
+                          height: 72,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: AppColors.primary.withValues(alpha: 0.18),
+                            border: Border.all(
+                              color: AppColors.primaryLight,
+                              width: 2,
+                            ),
+                          ),
+                          child: const Icon(
+                            Icons.mic_rounded,
+                            size: 36,
+                            color: AppColors.primaryLight,
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        Text(
+                          heard.isEmpty ? 'Listening…' : heard,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontFamily: 'Plus Jakarta Sans',
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          heard.isEmpty
+                              ? 'Say a song, artist, or album name'
+                              : 'Tap Done when finished',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            color: AppColors.outline,
+                          ),
+                        ),
+                        const SizedBox(height: 18),
+                        Row(
+                          children: <Widget>[
+                            Expanded(
+                              child: OutlinedButton(
+                                onPressed: () async {
+                                  await _speech.stop();
+                                  if (ctx.mounted) Navigator.pop(ctx);
+                                },
+                                child: const Text('Cancel'),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: FilledButton(
+                                onPressed: () async {
+                                  await _speech.stop();
+                                  final String q = heard.trim();
+                                  if (q.isNotEmpty) {
+                                    _searchController.text = q;
+                                    search.submit(q);
+                                    context
+                                        .read<LibraryController>()
+                                        .addRecentSearch(q);
+                                  }
+                                  if (ctx.mounted) Navigator.pop(ctx);
+                                },
+                                child: const Text('Done'),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            );
+          },
+        ).whenComplete(() async {
+          sheetOpen = false;
+          try {
+            await _speech.stop();
+          } catch (_) {}
+          if (mounted) setState(() => _listening = false);
+        }),
+      );
+
+      await _speech.listen(
+        onResult: (SpeechRecognitionResult result) {
+          final String q = result.recognizedWords.trim();
+          if (q.isEmpty) return;
+          heard = q;
+          _searchController.text = q;
+          _searchController.selection = TextSelection.fromPosition(
+            TextPosition(offset: q.length),
+          );
+          search.onQueryChanged(q);
+          sheetSetState?.call(() {});
+          // Do not auto-close on final — user taps Done (Google-like).
+        },
+        listenOptions: stt.SpeechListenOptions(
+          listenFor: const Duration(seconds: 30),
+          pauseFor: const Duration(seconds: 5),
+          partialResults: true,
+          cancelOnError: false,
+          listenMode: stt.ListenMode.search,
+        ),
+      );
+
+      // If listen ends while sheet still open, keep UI until user dismisses.
+      if (!sheetOpen && mounted) {
+        setState(() => _listening = false);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _listening = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Voice search failed: $e')),
+        );
+      }
+    }
+  }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -454,6 +655,9 @@ class _LibraryScreenState extends State<LibraryScreen>
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     _searchController.dispose();
+    if (_listening) {
+      unawaited(_speech.stop());
+    }
     super.dispose();
   }
 
@@ -468,11 +672,6 @@ class _LibraryScreenState extends State<LibraryScreen>
     if (search.query.isEmpty && _searchController.text.isNotEmpty) {
       _searchController.clear();
     }
-
-    final int totalCount = library.likedTracks.length +
-        library.playlists.length +
-        downloads.downloads.length +
-        library.localTracks.length;
 
     final bool isSearching = search.query.trim().isNotEmpty;
 
@@ -540,23 +739,6 @@ class _LibraryScreenState extends State<LibraryScreen>
                                   letterSpacing: -0.5,
                                 ),
                               ),
-                              const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: AppColors.surfaceContainerHigh,
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Text(
-                                  '$totalCount items',
-                                  style: const TextStyle(
-                                    fontFamily: 'Inter',
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.primaryLight,
-                                  ),
-                                ),
-                              ),
                             ],
                           ),
                           Container(
@@ -591,21 +773,42 @@ class _LibraryScreenState extends State<LibraryScreen>
                           library.addRecentSearch(v);
                         },
                         decoration: InputDecoration(
-                          hintText: 'Search songs, artists, albums, genres...',
+                          hintText: _listening
+                              ? 'Listening… say a song name'
+                              : 'Search songs, artists, albums, genres...',
                           prefixIcon: Icon(
                             Icons.search_rounded,
                             color: isDark ? AppColors.secondary : AppColors.lightSecondaryAccent,
                           ),
                           contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                          suffixIcon: isSearching
-                              ? IconButton(
+                          suffixIcon: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              IconButton(
+                                tooltip: 'Voice search',
+                                icon: Icon(
+                                  _listening
+                                      ? Icons.mic_rounded
+                                      : Icons.mic_none_rounded,
+                                  size: 22,
+                                  color: _listening
+                                      ? AppColors.tertiary
+                                      : (isDark
+                                          ? AppColors.secondary
+                                          : AppColors.lightSecondaryAccent),
+                                ),
+                                onPressed: () => _toggleVoiceSearch(search),
+                              ),
+                              if (isSearching)
+                                IconButton(
                                   icon: const Icon(Icons.close_rounded, size: 20),
                                   onPressed: () {
                                     _searchController.clear();
                                     search.clear();
                                   },
-                                )
-                              : null,
+                                ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -667,7 +870,7 @@ class _LibraryScreenState extends State<LibraryScreen>
                   // Otherwise: render JioSaavn Discovery Cards + User's Personal Library
                   else ..._buildLibrarySlivers(context, library, downloads, isDark, search),
 
-                  const SliverToBoxAdapter(child: SizedBox(height: 32)),
+                  SliverToBoxAdapter(child: ShellBottomInset.spacer(context)),
                 ],
               ),
             ),
@@ -941,65 +1144,152 @@ class _LibraryScreenState extends State<LibraryScreen>
                 ),
                 const SizedBox(height: 8),
 
-                // Liked Songs Primary Bento Card
-                EchoGlassCard(
-                  onTap: () {
-                    Navigator.of(context).push(MaterialPageRoute<void>(
-                      builder: (_) => TrackListScreen(
-                        title: 'Liked Songs',
-                        tracks: library.likedTracks,
-                      ),
-                    ));
-                  },
-                  padding: const EdgeInsets.all(AppSpacing.md),
-                  borderRadius: AppSpacing.radiusLg,
-                  child: Row(
-                    children: <Widget>[
-                      Container(
-                        width: 52,
-                        height: 52,
-                        decoration: const BoxDecoration(
-                          gradient: AppColors.likedSongsGradient,
-                          borderRadius: BorderRadius.all(Radius.circular(12)),
-                        ),
-                        child: const Icon(Icons.favorite_rounded, color: Colors.white, size: 28),
-                      ),
-                      const SizedBox(width: AppSpacing.md),
-                      Expanded(
+                // 2×2 quick cards — same layout/height as Download & Device
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: EchoGlassCard(
+                        onTap: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => TrackListScreen(
+                                title: 'Your Liked Songs',
+                                subtitle:
+                                    '${library.likedTracks.length} liked tracks',
+                                tracks: library.likedTracks,
+                              ),
+                            ),
+                          );
+                        },
+                        padding: const EdgeInsets.all(AppSpacing.md),
+                        borderRadius: AppSpacing.radiusLg,
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: <Widget>[
-                            const Row(
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: <Widget>[
-                                Text(
-                                  'Liked Songs',
-                                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
+                                Container(
+                                  width: 36,
+                                  height: 36,
+                                  decoration: const BoxDecoration(
+                                    gradient: AppColors.likedSongsGradient,
+                                    borderRadius:
+                                        BorderRadius.all(Radius.circular(8)),
+                                  ),
+                                  child: const Icon(
+                                    Icons.favorite_rounded,
+                                    color: Colors.white,
+                                    size: 20,
+                                  ),
                                 ),
-                                SizedBox(width: 6),
-                                Icon(Icons.auto_awesome_rounded, size: 14, color: AppColors.secondary),
+                                GestureDetector(
+                                  onTap: library.likedTracks.isNotEmpty
+                                      ? () => TrackActions.play(
+                                            context,
+                                            library.likedTracks.first,
+                                            queue: library.likedTracks,
+                                          )
+                                      : null,
+                                  child: Icon(
+                                    Icons.play_circle_fill_rounded,
+                                    size: 22,
+                                    color: library.likedTracks.isNotEmpty
+                                        ? AppColors.primaryLight
+                                        : AppColors.outline,
+                                  ),
+                                ),
                               ],
                             ),
-                            const SizedBox(height: 2),
+                            const SizedBox(height: 10),
+                            const Text(
+                              'Liked Songs',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 14,
+                              ),
+                            ),
                             Text(
-                              'Auto-playlist • ${library.likedTracks.length} tracks',
-                              style: const TextStyle(color: AppColors.textSecondaryDark, fontSize: 12.5),
+                              '${library.likedTracks.length} tracks',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: AppColors.textSecondaryDark,
+                                fontSize: 11.5,
+                              ),
                             ),
                           ],
                         ),
                       ),
-                      IconButton(
-                        icon: const Icon(Icons.play_arrow_rounded, color: AppColors.primaryLight, size: 28),
-                        onPressed: library.likedTracks.isNotEmpty
-                            ? () => TrackActions.play(context, library.likedTracks.first, queue: library.likedTracks)
-                            : null,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: EchoGlassCard(
+                        onTap: () {
+                          setState(() => _selectedFilter = 'Playlists');
+                        },
+                        padding: const EdgeInsets.all(AppSpacing.md),
+                        borderRadius: AppSpacing.radiusLg,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: <Widget>[
+                                Container(
+                                  width: 36,
+                                  height: 36,
+                                  decoration: BoxDecoration(
+                                    color: AppColors.primary
+                                        .withValues(alpha: 0.18),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: const Icon(
+                                    Icons.queue_music_rounded,
+                                    color: AppColors.primaryLight,
+                                    size: 20,
+                                  ),
+                                ),
+                                const Icon(
+                                  Icons.chevron_right_rounded,
+                                  size: 18,
+                                  color: AppColors.outline,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            const Text(
+                              'My Playlists',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 14,
+                              ),
+                            ),
+                            Text(
+                              library.playlists.length == 1
+                                  ? '1 list'
+                                  : '${library.playlists.length} lists',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: AppColors.textSecondaryDark,
+                                fontSize: 11.5,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
 
                 const SizedBox(height: 8),
 
-                // 2-card sub-grid: Downloaded & Device Audio
+                // Downloaded & Device Audio
                 Row(
                   children: <Widget>[
                     Expanded(
@@ -1021,15 +1311,24 @@ class _LibraryScreenState extends State<LibraryScreen>
                                   width: 36,
                                   height: 36,
                                   decoration: BoxDecoration(
-                                    color: AppColors.secondary.withValues(alpha: 0.15),
+                                    color: AppColors.secondary
+                                        .withValues(alpha: 0.15),
                                     borderRadius: BorderRadius.circular(8),
                                   ),
-                                  child: const Icon(Icons.download_done_rounded, color: AppColors.secondary, size: 20),
+                                  child: const Icon(
+                                    Icons.download_done_rounded,
+                                    color: AppColors.secondary,
+                                    size: 20,
+                                  ),
                                 ),
                                 Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
                                   decoration: BoxDecoration(
-                                    color: AppColors.secondaryContainer.withValues(alpha: 0.2),
+                                    color: AppColors.secondaryContainer
+                                        .withValues(alpha: 0.2),
                                     borderRadius: BorderRadius.circular(4),
                                   ),
                                   child: Text(
@@ -1046,22 +1345,32 @@ class _LibraryScreenState extends State<LibraryScreen>
                             const SizedBox(height: 10),
                             const Text(
                               'Downloaded',
-                              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 14,
+                              ),
                             ),
                             Text(
                               '${downloads.downloads.length} offline tracks',
-                              style: const TextStyle(color: AppColors.textSecondaryDark, fontSize: 11.5),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: AppColors.textSecondaryDark,
+                                fontSize: 11.5,
+                              ),
                             ),
                           ],
                         ),
                       ),
                     ),
                     const SizedBox(width: 8),
-
                     Expanded(
                       child: EchoGlassCard(
                         onTap: () {
-                          final provider = context.read<LocalMusicProvider?>();
+                          final LocalMusicProvider? provider =
+                              context.read<LocalMusicProvider?>();
                           if (provider != null) {
                             library.scanLocal(provider);
                           }
@@ -1084,21 +1393,39 @@ class _LibraryScreenState extends State<LibraryScreen>
                                     color: AppColors.surfaceContainerHighest,
                                     borderRadius: BorderRadius.circular(8),
                                   ),
-                                  child: const Icon(Icons.folder_special_rounded, color: AppColors.primaryLight, size: 20),
+                                  child: const Icon(
+                                    Icons.folder_special_rounded,
+                                    color: AppColors.primaryLight,
+                                    size: 20,
+                                  ),
                                 ),
-                                const Icon(Icons.phone_android_rounded, size: 16, color: AppColors.outline),
+                                const Icon(
+                                  Icons.phone_android_rounded,
+                                  size: 16,
+                                  color: AppColors.outline,
+                                ),
                               ],
                             ),
                             const SizedBox(height: 10),
                             const Text(
                               'Device Audio',
-                              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 14,
+                              ),
                             ),
                             Text(
                               library.localScanning
                                   ? 'Scanning...'
                                   : '${library.localTracks.length} files found',
-                              style: const TextStyle(color: AppColors.textSecondaryDark, fontSize: 11.5),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: AppColors.textSecondaryDark,
+                                fontSize: 11.5,
+                              ),
                             ),
                           ],
                         ),
@@ -1302,37 +1629,11 @@ class _LibraryScreenState extends State<LibraryScreen>
           ),
         ),
       );
-    }
-
-    // Recently Played Tracks Section
-    if (library.history.isNotEmpty && _selectedFilter == 'All') {
+      // AdMob native after genres & moods (collapses to nothing until filled,
+      // so there is no empty gap before Liked Songs).
       slivers.add(
-        SliverToBoxAdapter(
-          child: SectionHeader(
-            title: 'Recently Played',
-            subtitle: 'Ordered by most recent playback',
-            actionLabel: 'Clear',
-            onAction: library.clearHistory,
-          ),
-        ),
-      );
-      slivers.add(
-        SliverPadding(
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-          sliver: SliverList(
-            delegate: SliverChildBuilderDelegate(
-              (BuildContext ctx, int i) {
-                final HistoryEntry h = library.history[i];
-                return TrackTile(
-                  track: h.track,
-                  dense: true,
-                  onTap: () => TrackActions.play(context, h.track),
-                  onMenu: () => showTrackActionsSheet(context, h.track),
-                );
-              },
-              childCount: library.history.length.clamp(0, 8),
-            ),
-          ),
+        const SliverToBoxAdapter(
+          child: AdMobNativeCard(placement: AdNativePlacement.playlist),
         ),
       );
     }
@@ -1340,23 +1641,50 @@ class _LibraryScreenState extends State<LibraryScreen>
     // Specific filter handling: Liked Songs
     if (_selectedFilter == 'Liked Songs') {
       slivers.add(
-        SliverPadding(
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-          sliver: SliverList(
-            delegate: SliverChildBuilderDelegate(
-              (BuildContext c, int i) {
-                final t = library.likedTracks[i];
-                return TrackTile(
-                  track: t,
-                  onTap: () => TrackActions.play(context, t, queue: library.likedTracks),
-                  onMenu: () => showTrackActionsSheet(context, t),
-                );
-              },
-              childCount: library.likedTracks.length,
-            ),
+        const SliverToBoxAdapter(
+          child: SectionHeader(
+            title: 'Your Liked Songs',
+            subtitle: 'Tracks you liked and saved',
           ),
         ),
       );
+      if (library.likedTracks.isEmpty) {
+        slivers.add(
+          const SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.symmetric(vertical: 28, horizontal: 24),
+              child: Text(
+                'No liked songs yet. Tap the heart on any track.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: AppColors.outline),
+              ),
+            ),
+          ),
+        );
+      } else {
+        slivers.add(
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+            sliver: SliverList(
+              delegate: SliverChildBuilderDelegate(
+                (BuildContext c, int i) {
+                  final Track t = library.likedTracks[i];
+                  return TrackTile(
+                    track: t,
+                    onTap: () => TrackActions.play(
+                      context,
+                      t,
+                      queue: library.likedTracks,
+                    ),
+                    onMenu: () => showTrackActionsSheet(context, t),
+                  );
+                },
+                childCount: library.likedTracks.length,
+              ),
+            ),
+          ),
+        );
+      }
       return slivers;
     }
 
@@ -1678,6 +2006,60 @@ class _LibraryScreenState extends State<LibraryScreen>
             sliver: _buildCollectionsList(library),
           ),
         );
+      } else {
+        slivers.add(
+          const SliverToBoxAdapter(
+            child: SectionHeader(
+              title: 'Your Playlists',
+              subtitle: 'Create a playlist with the + button',
+            ),
+          ),
+        );
+      }
+
+      // Suggestions from recent playing (not fake placeholder playlists)
+      if (library.history.isNotEmpty) {
+        final List<Track> suggested = library.history
+            .map((HistoryEntry h) => h.track)
+            .take(12)
+            .toList();
+        slivers.add(
+          const SliverToBoxAdapter(
+            child: SectionHeader(
+              title: 'Suggested for you',
+              subtitle: 'Based on your recent playing',
+            ),
+          ),
+        );
+        slivers.add(
+          SliverToBoxAdapter(
+            child: SizedBox(
+              height: 200,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+                itemCount: suggested.length,
+                separatorBuilder: (_, __) =>
+                    const SizedBox(width: AppSpacing.md),
+                itemBuilder: (BuildContext ctx, int i) {
+                  final Track t = suggested[i];
+                  return MediaCard(
+                    title: t.title,
+                    subtitle: t.artistNames,
+                    imageUrl: t.artworkUrl,
+                    badgeText: 'RECENT',
+                    badgeColor: AppColors.tertiary,
+                    width: 136,
+                    onTap: () =>
+                        TrackActions.play(context, t, queue: suggested),
+                    onPlay: () =>
+                        TrackActions.play(context, t, queue: suggested),
+                  );
+                },
+              ),
+            ),
+          ),
+        );
       }
 
       // Always show Curated Indian Playlists
@@ -1775,28 +2157,180 @@ class _LibraryScreenState extends State<LibraryScreen>
       return slivers;
     }
 
-    // Specific filter handling: Songs
+    // Specific filter handling: Songs — user's liked + device tracks
     if (_selectedFilter == 'Songs') {
-      final List<Track> songs = <Track>[...library.likedTracks, ...library.localTracks];
+      if (library.likedTracks.isNotEmpty) {
+        slivers.add(
+          const SliverToBoxAdapter(
+            child: SectionHeader(
+              title: 'Your Liked Songs',
+              subtitle: 'Saved by you',
+            ),
+          ),
+        );
+        slivers.add(
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+            sliver: SliverList(
+              delegate: SliverChildBuilderDelegate(
+                (BuildContext c, int i) {
+                  final Track t = library.likedTracks[i];
+                  return TrackTile(
+                    track: t,
+                    onTap: () => TrackActions.play(
+                      context,
+                      t,
+                      queue: library.likedTracks,
+                    ),
+                    onMenu: () => showTrackActionsSheet(context, t),
+                  );
+                },
+                childCount: library.likedTracks.length,
+              ),
+            ),
+          ),
+        );
+      }
+      if (library.localTracks.isNotEmpty) {
+        slivers.add(
+          const SliverToBoxAdapter(
+            child: SectionHeader(
+              title: 'Device Songs',
+              subtitle: 'From your phone storage',
+            ),
+          ),
+        );
+        slivers.add(
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+            sliver: SliverList(
+              delegate: SliverChildBuilderDelegate(
+                (BuildContext c, int i) {
+                  final Track t = library.localTracks[i];
+                  return TrackTile(
+                    track: t,
+                    onTap: () => TrackActions.play(
+                      context,
+                      t,
+                      queue: library.localTracks,
+                    ),
+                    onMenu: () => showTrackActionsSheet(context, t),
+                  );
+                },
+                childCount: library.localTracks.length,
+              ),
+            ),
+          ),
+        );
+      }
+      if (library.likedTracks.isEmpty && library.localTracks.isEmpty) {
+        slivers.add(
+          const SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.symmetric(vertical: 28, horizontal: 24),
+              child: Text(
+                'No saved songs yet. Like tracks or scan Device Audio.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: AppColors.outline),
+              ),
+            ),
+          ),
+        );
+      }
+      return slivers;
+    }
+
+    // All: show user's liked tracks above playlists
+    if (_selectedFilter == 'All' && library.likedTracks.isNotEmpty) {
+      slivers.add(
+        const SliverToBoxAdapter(
+          child: SectionHeader(
+            title: 'Your Liked Songs',
+            subtitle: 'Saved by you',
+            topPadding: AppSpacing.sm,
+          ),
+        ),
+      );
       slivers.add(
         SliverPadding(
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
           sliver: SliverList(
             delegate: SliverChildBuilderDelegate(
               (BuildContext c, int i) {
-                final Track t = songs[i];
+                final Track t = library.likedTracks[i];
                 return TrackTile(
                   track: t,
-                  onTap: () => TrackActions.play(context, t, queue: songs),
+                  dense: true,
+                  onTap: () => TrackActions.play(
+                    context,
+                    t,
+                    queue: library.likedTracks,
+                  ),
                   onMenu: () => showTrackActionsSheet(context, t),
                 );
               },
-              childCount: songs.length,
+              childCount: library.likedTracks.length.clamp(0, 5),
             ),
           ),
         ),
       );
-      return slivers;
+      if (library.likedTracks.length > 5) {
+        slivers.add(
+          SliverToBoxAdapter(
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => TrackListScreen(
+                        title: 'Your Liked Songs',
+                        subtitle:
+                            '${library.likedTracks.length} liked tracks',
+                        tracks: library.likedTracks,
+                      ),
+                    ),
+                  );
+                },
+                child: const Text('See all liked'),
+              ),
+            ),
+          ),
+        );
+      }
+    }
+
+    if (_selectedFilter == 'All' && library.savedAlbums.isNotEmpty) {
+      slivers.add(
+        const SliverToBoxAdapter(
+          child: SectionHeader(
+            title: 'Your Saved Albums',
+            subtitle: 'Albums you saved',
+          ),
+        ),
+      );
+      slivers.add(
+        SliverToBoxAdapter(
+          child: SizedBox(
+            height: 200,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+              itemCount: library.savedAlbums.length.clamp(0, 10),
+              separatorBuilder: (_, __) =>
+                  const SizedBox(width: AppSpacing.md),
+              itemBuilder: (BuildContext ctx, int i) {
+                final Album a = library.savedAlbums[i];
+                return MediaCard.forAlbum(
+                  album: a,
+                  width: 136,
+                  onTap: () => TrackActions.openAlbum(context, a),
+                );
+              },
+            ),
+          ),
+        ),
+      );
     }
 
     // Collections & Playlists Section
@@ -1808,7 +2342,7 @@ class _LibraryScreenState extends State<LibraryScreen>
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: <Widget>[
               const Text(
-                'COLLECTIONS & PLAYLISTS',
+                'YOUR PLAYLISTS',
                 style: TextStyle(
                   fontFamily: 'Inter',
                   fontSize: 11,
@@ -1873,14 +2407,46 @@ class _LibraryScreenState extends State<LibraryScreen>
       ),
     );
 
-    // End-of-library AdMob banner (above mini-player padding).
-    if (_selectedFilter == 'All') {
+    if (_selectedFilter == 'All' && library.history.isNotEmpty) {
+      final List<Track> suggested = library.history
+          .map((HistoryEntry h) => h.track)
+          .take(12)
+          .toList();
       slivers.add(
         const SliverToBoxAdapter(
-          child: AdMobBannerCard(),
+          child: SectionHeader(
+            title: 'Suggested for you',
+            subtitle: 'Based on your recent playing',
+          ),
         ),
       );
-      slivers.add(const SliverToBoxAdapter(child: SizedBox(height: 24)));
+      slivers.add(
+        SliverToBoxAdapter(
+          child: SizedBox(
+            height: 200,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+              itemCount: suggested.length,
+              separatorBuilder: (_, __) =>
+                  const SizedBox(width: AppSpacing.md),
+              itemBuilder: (BuildContext ctx, int i) {
+                final Track t = suggested[i];
+                return MediaCard(
+                  title: t.title,
+                  subtitle: t.artistNames,
+                  imageUrl: t.artworkUrl,
+                  badgeText: 'RECENT',
+                  badgeColor: AppColors.tertiary,
+                  width: 136,
+                  onTap: () => TrackActions.play(context, t, queue: suggested),
+                  onPlay: () => TrackActions.play(context, t, queue: suggested),
+                );
+              },
+            ),
+          ),
+        ),
+      );
     }
 
     return slivers;

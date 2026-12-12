@@ -12,7 +12,6 @@ import '../../state/library_controller.dart';
 import '../services/track_actions.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_spacing.dart';
-import '../widgets/admob_banner_card.dart';
 import '../widgets/app_sheets.dart';
 import '../widgets/artwork.dart';
 import '../widgets/cards.dart';
@@ -121,15 +120,7 @@ class _ArtistScreenState extends State<ArtistScreen> {
       ),
       bottomNavigationBar: const SafeArea(
         top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            AdMobBannerCard(
-              margin: EdgeInsets.fromLTRB(12, 0, 12, 4),
-            ),
-            MiniPlayer(),
-          ],
-        ),
+        child: MiniPlayer(),
       ),
       body: ListView(
         padding: const EdgeInsets.only(bottom: 140),

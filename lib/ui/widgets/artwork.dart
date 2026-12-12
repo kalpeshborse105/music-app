@@ -139,6 +139,7 @@ class Artwork extends StatelessWidget {
 
   Widget _fallback(BuildContext context) {
     final bool isDark = Theme.of(context).brightness == Brightness.dark;
+    final double logoSize = (size * 0.62).clamp(18.0, 96.0);
     return Container(
       width: size,
       height: size,
@@ -161,12 +162,18 @@ class Artwork extends StatelessWidget {
         ),
       ),
       alignment: Alignment.center,
-      child: Icon(
-        fallbackIcon,
-        color: isDark
-            ? Colors.white.withValues(alpha: 0.75)
-            : AppColors.textMutedLight,
-        size: (size * 0.42).clamp(16.0, 72.0),
+      child: Image.asset(
+        'assets/icon/app_icon.png',
+        width: logoSize,
+        height: logoSize,
+        fit: BoxFit.contain,
+        errorBuilder: (BuildContext _, Object __, StackTrace? ___) => Icon(
+          fallbackIcon,
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.75)
+              : AppColors.textMutedLight,
+          size: (size * 0.42).clamp(16.0, 72.0),
+        ),
       ),
     );
   }

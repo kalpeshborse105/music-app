@@ -8,9 +8,30 @@ import '../../core/storage/queue_store.dart';
 import '../../core/storage/settings_store.dart';
 import '../../core/utils/logger.dart';
 import '../../data/music_repository.dart';
+import '../models/search_result.dart';
 import '../models/track.dart';
 import 'audio_handler.dart';
 import 'playback_queue.dart';
+
+/// Progress-only ticks — widgets that only need a scrubber listen here so
+/// Home / metadata UI is not rebuilt every position update.
+class PlaybackProgress {
+  final Duration position;
+  final Duration duration;
+  final Duration buffered;
+
+  const PlaybackProgress({
+    required this.position,
+    required this.duration,
+    required this.buffered,
+  });
+
+  static const PlaybackProgress zero = PlaybackProgress(
+    position: Duration.zero,
+    duration: Duration.zero,
+    buffered: Duration.zero,
+  );
+}
 
 /// The UI-facing playback facade.
 ///
@@ -56,6 +77,10 @@ class PlaybackController extends ChangeNotifier {
     volume: 1,
   );
 
+  /// Position/duration/buffered — does not trigger [notifyListeners].
+  final ValueNotifier<PlaybackProgress> progress =
+      ValueNotifier<PlaybackProgress>(PlaybackProgress.zero);
+
   PlaybackSnapshot get snapshot => _snapshot;
   Track? get currentTrack => _snapshot.track;
   bool get isPlaying => _snapshot.playing;
@@ -64,16 +89,20 @@ class PlaybackController extends ChangeNotifier {
   Stream<void> get queueChanges => _handler.queueChanges;
   String? lastErrorMessage;
 
-  bool _isMiniPlayerDismissed = false;
+  bool _isMiniPlayerDismissed = true;
   bool get isMiniPlayerDismissed => _isMiniPlayerDismissed;
 
   Future<void> dismissMiniPlayer() async {
     _isMiniPlayerDismissed = true;
     await stop();
+    // Drop persisted queue so the next cold start stays chrome-free.
+    try {
+      await _queueStore.clear();
+    } catch (_) {}
     notifyListeners();
   }
 
-  /// Fresh app launch: clear bottom player + persisted queue.
+  /// Fresh app launch: clear bottom player + persisted queue (build-50 behaviour).
   Future<void> resetForFreshLaunch() async {
     _isMiniPlayerDismissed = true;
     try {
@@ -85,18 +114,44 @@ class PlaybackController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Explicit wipe of persisted queue (user-initiated only).
+  Future<void> clearSavedQueue() => _queueStore.clear();
+
   void showMiniPlayer() {
     _isMiniPlayerDismissed = false;
     notifyListeners();
   }
 
+  void _revealMiniForUserPlay() {
+    _isMiniPlayerDismissed = false;
+  }
+
   void _init() {
     _snapSub = _handler.snapshots.listen((PlaybackSnapshot s) {
-      if (s.track?.id != _snapshot.track?.id && s.track != null) {
+      final PlaybackSnapshot previous = _snapshot;
+      // Any real playback (in-app, notification, headset) shows the mini-player.
+      if (s.track?.id != previous.track?.id && s.track != null) {
         _isMiniPlayerDismissed = false;
       }
       _snapshot = s;
-      notifyListeners();
+
+      final PlaybackProgress nextProgress = PlaybackProgress(
+        position: s.position,
+        duration: s.duration,
+        buffered: s.buffered,
+      );
+      final PlaybackProgress cur = progress.value;
+      if (cur.position != nextProgress.position ||
+          cur.duration != nextProgress.duration ||
+          cur.buffered != nextProgress.buffered) {
+        progress.value = nextProgress;
+      }
+
+      // Metadata / transport changes rebuild listeners; position ticks do not.
+      if (!_samePlaybackMetadata(previous, s) ||
+          (s.track?.id != previous.track?.id && s.track != null)) {
+        notifyListeners();
+      }
     });
     _queueSub = _handler.queueChanges.listen((_) => notifyListeners());
 
@@ -106,6 +161,18 @@ class PlaybackController extends ChangeNotifier {
     };
     _handler.onTrackStarted = _recordStart;
     _handler.onTrackEnded = _handleEnded;
+  }
+
+  static bool _samePlaybackMetadata(PlaybackSnapshot a, PlaybackSnapshot b) {
+    return a.track?.id == b.track?.id &&
+        a.queueIndex == b.queueIndex &&
+        a.playing == b.playing &&
+        a.processingState == b.processingState &&
+        a.repeatMode == b.repeatMode &&
+        a.shuffleMode == b.shuffleMode &&
+        a.hasNext == b.hasNext &&
+        a.hasPrevious == b.hasPrevious &&
+        a.volume == b.volume;
   }
 
   void _recordStart(Track track) {
@@ -133,7 +200,7 @@ class PlaybackController extends ChangeNotifier {
           Logger.warn('history completion write failed', error: e);
         });
       }
-      // Autoplay radio when the queue is exhausted.
+      // Jio-style auto-suggest when queue has nothing next (related → append).
       if (_settings.autoplayRadio &&
           !_handler.queueModel.hasNext &&
           !_handler.queueModel.isEmpty &&
@@ -153,11 +220,27 @@ class PlaybackController extends ChangeNotifier {
     if (_isExtendingRadio) return;
     _isExtendingRadio = true;
     try {
-      final List<Track> related = await _repository.radio(seed, limit: 15);
+      List<Track> related = await _repository.radio(seed, limit: 20);
+      if (related.isEmpty) {
+        // Second chance: search same artist for continuous play.
+        final String artist =
+            seed.artists.isNotEmpty ? seed.artists.first.name : '';
+        if (artist.isNotEmpty) {
+          try {
+            final SearchResult hit =
+                await _repository.search(artist, limit: 20);
+            related = hit.tracks;
+          } catch (_) {}
+        }
+      }
       if (related.isEmpty) return;
-      final Set<String> existingIds = _handler.queueModel.tracks.map((Track t) => t.id).toSet();
+      final Set<String> existingIds =
+          _handler.queueModel.tracks.map((Track t) => t.id).toSet();
       existingIds.add(seed.id);
-      final List<Track> fresh = related.where((Track t) => !existingIds.contains(t.id)).toList();
+      final List<Track> fresh = related
+          .where((Track t) => !existingIds.contains(t.id))
+          .take(12)
+          .toList();
       if (fresh.isNotEmpty) {
         await _handler.appendToQueue(fresh);
       }
@@ -172,7 +255,7 @@ class PlaybackController extends ChangeNotifier {
   // Playback intents
   // ---------------------------------------------------------------------------
   Future<void> playTrack(Track track, {List<Track>? queue}) async {
-    _isMiniPlayerDismissed = false;
+    _revealMiniForUserPlay();
     final List<Track> list = queue != null ? List<Track>.from(queue) : <Track>[track];
     final String targetClean = track.providerTrackId.isNotEmpty
         ? track.providerTrackId.toLowerCase().trim()
@@ -194,13 +277,13 @@ class PlaybackController extends ChangeNotifier {
   }
 
   Future<void> playAll(List<Track> tracks, {int startIndex = 0}) async {
-    _isMiniPlayerDismissed = false;
+    _revealMiniForUserPlay();
     if (tracks.isEmpty) return;
     await _handler.setQueue(tracks, startIndex: startIndex);
   }
 
   Future<void> playNext(Track track) {
-    _isMiniPlayerDismissed = false;
+    _revealMiniForUserPlay();
     return _handler.playNext(track);
   }
 
@@ -209,7 +292,7 @@ class PlaybackController extends ChangeNotifier {
   Future<void> addAllToQueue(List<Track> tracks) => _handler.appendToQueue(tracks);
 
   Future<void> play() {
-    _isMiniPlayerDismissed = false;
+    _revealMiniForUserPlay();
     return _handler.play();
   }
 
@@ -228,7 +311,7 @@ class PlaybackController extends ChangeNotifier {
       if (treatAsPlaying) {
         await _handler.pause();
       } else {
-        _isMiniPlayerDismissed = false;
+        _revealMiniForUserPlay();
         await _handler.play();
       }
     } finally {
@@ -302,12 +385,16 @@ class PlaybackController extends ChangeNotifier {
   // Restore
   // ---------------------------------------------------------------------------
   /// Restore the last queue + position without autoplaying (spec §37).
+  /// Mini-player stays hidden until the user starts playback again.
   Future<bool> restore() async {
     final ({List<Track> queue, int index, Duration position})? saved =
         _queueStore.restore();
     if (saved == null || saved.queue.isEmpty) return false;
     try {
+      _isMiniPlayerDismissed = true;
       await _handler.setQueueRestored(saved.queue, saved.index, saved.position);
+      _isMiniPlayerDismissed = true;
+      notifyListeners();
       return true;
     } catch (e) {
       Logger.warn('restore failed', error: e);
@@ -319,6 +406,7 @@ class PlaybackController extends ChangeNotifier {
   void dispose() {
     _snapSub?.cancel();
     _queueSub?.cancel();
+    progress.dispose();
     super.dispose();
   }
 }
