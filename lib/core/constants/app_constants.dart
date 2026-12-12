@@ -4,7 +4,7 @@ class AppConstants {
 
   static const String appName = 'Kalpkrut Beats';
   /// Keep in sync with pubspec.yaml `version:` (name+build).
-  static const String appVersion = '2.0.1+51';
+  static const String appVersion = '2.0.1+52';
   static const String companyName = 'Kalpkrut Infotech';
   static const String officialWebUrl = 'https://beats.kalpkrutinfotech.com/';
 
