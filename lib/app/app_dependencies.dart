@@ -23,6 +23,7 @@ import '../state/downloads_controller.dart';
 import '../state/library_controller.dart';
 import '../data/services/deep_link_service.dart';
 import '../data/services/fcm_service.dart';
+import '../data/services/remote_config_service.dart';
 import '../data/services/supabase_service.dart';
 import '../data/services/admob_service.dart';
 import '../data/services/usage_pulse_service.dart';
@@ -97,6 +98,12 @@ class AppDependencies {
       connectivity.init(),
       SupabaseService().initialize(),
     ]);
+
+    // Resolve remote API base URL BEFORE creating providers or running health checks.
+    await RemoteConfigService.instance.initialize();
+    Logger.info(
+      'Active API base URL (${AppConfig.customApiUrlSource}): ${AppConfig.customApiUrl}',
+    );
 
     final ApiClient api = ApiClient();
     final ProviderRegistry registry = ProviderRegistry(

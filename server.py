@@ -1329,7 +1329,7 @@ def _hourly_refresher():
 def _keep_alive():
     base = os.environ.get("RENDER_EXTERNAL_URL", "").rstrip("/")
     if not base:
-        base = "https://music-api-tq5i.onrender.com"
+        base = "https://kalpkrut-beats-music-api.onrender.com"
     while True:
         time.sleep(600)
         try:

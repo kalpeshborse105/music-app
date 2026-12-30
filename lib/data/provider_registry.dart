@@ -3,6 +3,7 @@ import '../core/config/app_config.dart';
 import '../core/network/api_client.dart';
 import '../core/storage/settings_store.dart';
 import '../core/utils/logger.dart';
+import 'services/remote_config_service.dart';
 import '../domain/models/provider_compliance_record.dart';
 import '../domain/models/provider_status.dart';
 import '../domain/providers/archive_provider.dart';
@@ -72,6 +73,7 @@ class ProviderRegistry {
         final bool ok = await p.isAvailable();
         if (!ok) {
           _unavailable.add(p.id);
+          Logger.warn('Provider ${p.id} marked unavailable after health check');
         } else {
           _unavailable.remove(p.id);
         }
@@ -81,7 +83,9 @@ class ProviderRegistry {
       }
     }
     Logger.info(
-      'Providers ready: ${available.map((MusicProvider p) => p.id).join(', ')}',
+      'Providers ready: ${available.map((MusicProvider p) => p.id).join(', ')} '
+      '(customApiEnabled=${_settings?.customApiEnabled ?? true}, '
+      'apiUrl=${AppConfig.customApiUrl}, source=${AppConfig.customApiUrlSource})',
     );
   }
 
@@ -98,6 +102,9 @@ class ProviderRegistry {
       }
       _lastHealthCheck[id] = now;
       try {
+        if (id == 'custom_api') {
+          await RemoteConfigService.instance.refreshFromSupabase();
+        }
         final bool ok = await p.isAvailable();
         if (ok) {
           _unavailable.remove(id);

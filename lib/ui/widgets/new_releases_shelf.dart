@@ -15,8 +15,8 @@ import '../theme/app_spacing.dart';
 import 'cards.dart';
 import 'state_views.dart';
 
-/// JioSaavn-style "New Releases": songs, albums and playlists mixed in one
-/// shelf, fetched for the user's languages only.
+/// JioSaavn-style "New Releases": songs and albums mixed in one shelf,
+/// fetched for the user's languages only (playlists are excluded).
 ///
 /// * Shows this language's cached copy instantly when we have one.
 /// * Otherwise shows a real loading skeleton (never another language's data)
@@ -217,11 +217,9 @@ class _NewReleasesShelfState extends State<NewReleasesShelf>
                       title: r.title,
                       subtitle: r.subtitle,
                       imageUrl: r.artworkUrl,
-                      fallbackIcon: r.kind == MixedReleaseKind.playlist
-                          ? Icons.queue_music_rounded
-                          : (r.kind == MixedReleaseKind.album
-                              ? Icons.album_rounded
-                              : Icons.music_note_rounded),
+                      fallbackIcon: r.kind == MixedReleaseKind.album
+                          ? Icons.album_rounded
+                          : Icons.music_note_rounded,
                       badgeText: r.badge,
                       badgeColor: r.kind == MixedReleaseKind.song
                           ? AppColors.tertiary

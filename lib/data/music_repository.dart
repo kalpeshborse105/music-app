@@ -203,9 +203,9 @@ class MusicRepository {
 
   static const String _trendingHomeCacheKey = 'home_trending_v1';
 
-  // ── JioSaavn-style mixed "New Releases" (songs + albums + playlists) ──────
+  // ── Mixed "New Releases" (songs + albums only, playlists excluded) ──────────
   String _newMixCacheKey(String? language) =>
-      'new_mixed_v1:${LanguageFilter.normalizeCsv(language ?? 'all')}';
+      'new_mixed_v2:${LanguageFilter.normalizeCsv(language ?? 'all')}';
 
   List<MixedRelease> _mapMixed(
     List<Map<String, dynamic>> raw,
@@ -214,10 +214,14 @@ class MusicRepository {
     final CustomApiProvider? p = _customApiProvider;
     if (p == null) return const <MixedRelease>[];
     final Set<String> wants = LanguageFilter.parseWants(language);
+    final Set<String> seen = <String>{};
     final List<MixedRelease> out = <MixedRelease>[];
     for (final Map<String, dynamic> m in raw) {
       final MixedRelease? r = p.mapMixedRelease(m);
       if (r == null) continue;
+      if (r.kind == MixedReleaseKind.playlist) continue;
+      final String dedupeKey = '${r.kind.name}:${r.id}';
+      if (!seen.add(dedupeKey)) continue;
       final bool ok = r.kind == MixedReleaseKind.song && r.track != null
           ? LanguageFilter.trackMatches(r.track!, wants)
           : LanguageFilter.tagMatches(r.language, wants);

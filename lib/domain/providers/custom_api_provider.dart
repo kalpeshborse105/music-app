@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 
 import '../../core/config/app_config.dart';
 import '../../core/errors/app_exception.dart';
+import '../../data/services/remote_config_service.dart';
 import '../../data/services/supabase_service.dart';
 import '../models/album.dart';
 import '../models/artist.dart';
@@ -72,15 +73,45 @@ class CustomApiProvider extends BaseMusicProvider {
 
   @override
   Future<bool> isAvailable() async {
-    if (_baseUrl.isEmpty) return false;
-    try {
-      final Uri uri = Uri.parse('$_baseUrl/health');
-      final http.Response res = await http.get(uri).timeout(const Duration(seconds: 10));
-      if (res.statusCode == 200) {
-        final dynamic data = jsonDecode(res.body);
-        return data is Map && (data['status'] == 'online' || data['status'] == 'healthy');
+    if (_baseUrl.isEmpty) {
+      debugPrint('[CustomApiProvider] isAvailable=false (empty base URL)');
+      return false;
+    }
+    Future<bool> probe(String base) async {
+      final Uri uri = Uri.parse('$base/health');
+      try {
+        final http.Response res =
+            await http.get(uri).timeout(const Duration(seconds: 10));
+        debugPrint(
+          '[CustomApiProvider] GET $uri → HTTP ${res.statusCode} '
+          '(source=${AppConfig.customApiUrlSource})',
+        );
+        if (res.statusCode == 200) {
+          final dynamic data = jsonDecode(res.body);
+          final bool healthy = data is Map &&
+              (data['status'] == 'online' || data['status'] == 'healthy');
+          if (healthy) {
+            await RemoteConfigService.instance.markApiUrlHealthy(base);
+          } else {
+            debugPrint('[CustomApiProvider] /health unexpected payload: $data');
+          }
+          return healthy;
+        }
+      } catch (e) {
+        debugPrint('[CustomApiProvider] GET $uri failed: $e');
       }
-    } catch (_) {}
+      return false;
+    }
+
+    if (await probe(_baseUrl)) return true;
+
+    // If current URL failed, check Supabase for a newer API URL once and retry.
+    final bool changed =
+        await RemoteConfigService.instance.refreshFromSupabase();
+    if (changed && _baseUrl.isNotEmpty) {
+      debugPrint('[CustomApiProvider] Retrying health check with $_baseUrl');
+      return probe(_baseUrl);
+    }
     return false;
   }
 
@@ -112,6 +143,10 @@ class CustomApiProvider extends BaseMusicProvider {
           Uri.parse('$_baseUrl/api/search/all').replace(queryParameters: qp);
       final http.Response allRes =
           await http.get(allUri).timeout(const Duration(seconds: 15));
+      debugPrint(
+        '[CustomApiProvider] GET /api/search/all base=$_baseUrl '
+        'q="$query" lang=${language ?? "all"} → HTTP ${allRes.statusCode}',
+      );
 
       List<Track> tracks = <Track>[];
       List<Album> albums = <Album>[];
@@ -119,54 +154,60 @@ class CustomApiProvider extends BaseMusicProvider {
       List<Playlist> playlists = <Playlist>[];
 
       if (allRes.statusCode == 200) {
-        final Map<String, dynamic> body =
-            jsonDecode(allRes.body) as Map<String, dynamic>;
-        final Map<String, dynamic> results =
-            (body['results'] as Map<String, dynamic>?) ?? <String, dynamic>{};
+        try {
+          final Map<String, dynamic> body =
+              jsonDecode(allRes.body) as Map<String, dynamic>;
+          final Map<String, dynamic> results =
+              (body['results'] as Map<String, dynamic>?) ?? <String, dynamic>{};
 
-        List<dynamic> blockItems(String key) {
-          final dynamic block = results[key];
-          if (block is Map && block['items'] is List) {
-            return block['items'] as List<dynamic>;
+          List<dynamic> blockItems(String key) {
+            final dynamic block = results[key];
+            if (block is Map && block['items'] is List) {
+              return block['items'] as List<dynamic>;
+            }
+            return <dynamic>[];
           }
-          return <dynamic>[];
-        }
 
-        // Prefer dedicated album entities from autocomplete / search.
-        for (final dynamic raw in blockItems('albums')) {
-          if (raw is! Map) continue;
-          final Map<String, dynamic> m = Map<String, dynamic>.from(raw);
-          final Album? al = _mapAlbumEntity(m);
-          if (al != null) albums.add(al);
-        }
-        for (final dynamic raw in blockItems('artists')) {
-          if (raw is! Map) continue;
-          final Artist? a =
-              _mapArtistEntity(Map<String, dynamic>.from(raw));
-          if (a != null) artists.add(a);
-        }
-        for (final dynamic raw in blockItems('playlists')) {
-          if (raw is! Map) continue;
-          final Playlist? p =
-              _mapPlaylistEntity(Map<String, dynamic>.from(raw));
-          if (p != null) playlists.add(p);
-        }
-        for (final dynamic raw in blockItems('songs')) {
-          if (raw is! Map) continue;
-          tracks.add(_mapTrack(Map<String, dynamic>.from(raw)));
-        }
-        // topquery often mirrors the best album/song match — put albums ahead.
-        for (final dynamic raw in blockItems('topquery')) {
-          if (raw is! Map) continue;
-          final Map<String, dynamic> m = Map<String, dynamic>.from(raw);
-          final String t = (m['type'] ?? '').toString().toLowerCase();
-          if (t == 'album') {
+          // Prefer dedicated album entities from autocomplete / search.
+          for (final dynamic raw in blockItems('albums')) {
+            if (raw is! Map) continue;
+            final Map<String, dynamic> m = Map<String, dynamic>.from(raw);
             final Album? al = _mapAlbumEntity(m);
-            if (al != null &&
-                !albums.any((Album a) => a.id == al.id || a.title == al.title)) {
-              albums.insert(0, al);
+            if (al != null) albums.add(al);
+          }
+          for (final dynamic raw in blockItems('artists')) {
+            if (raw is! Map) continue;
+            final Artist? a =
+                _mapArtistEntity(Map<String, dynamic>.from(raw));
+            if (a != null) artists.add(a);
+          }
+          for (final dynamic raw in blockItems('playlists')) {
+            if (raw is! Map) continue;
+            final Playlist? p =
+                _mapPlaylistEntity(Map<String, dynamic>.from(raw));
+            if (p != null) playlists.add(p);
+          }
+          for (final dynamic raw in blockItems('songs')) {
+            if (raw is! Map) continue;
+            tracks.add(_mapTrack(Map<String, dynamic>.from(raw)));
+          }
+          // topquery often mirrors the best album/song match — put albums ahead.
+          for (final dynamic raw in blockItems('topquery')) {
+            if (raw is! Map) continue;
+            final Map<String, dynamic> m = Map<String, dynamic>.from(raw);
+            final String t = (m['type'] ?? '').toString().toLowerCase();
+            if (t == 'album') {
+              final Album? al = _mapAlbumEntity(m);
+              if (al != null &&
+                  !albums.any((Album a) => a.id == al.id || a.title == al.title)) {
+                albums.insert(0, al);
+              }
             }
           }
+        } catch (parseErr) {
+          debugPrint(
+            '[CustomApiProvider] /api/search/all parse error: $parseErr',
+          );
         }
       }
 
@@ -176,21 +217,36 @@ class CustomApiProvider extends BaseMusicProvider {
             Uri.parse('$_baseUrl/api/search').replace(queryParameters: qp);
         final http.Response res =
             await http.get(uri).timeout(const Duration(seconds: 15));
+        debugPrint(
+          '[CustomApiProvider] GET /api/search base=$_baseUrl '
+          'q="$query" lang=${language ?? "all"} → HTTP ${res.statusCode}',
+        );
         if (res.statusCode == 200) {
-          final Map<String, dynamic> body =
-              jsonDecode(res.body) as Map<String, dynamic>;
-          final List<dynamic> rawTracks =
-              (body['tracks'] as List<dynamic>?) ?? <dynamic>[];
-          final List<Track> more = rawTracks
-              .map((dynamic item) => _mapTrack(item as Map<String, dynamic>))
-              .toList();
-          if (offset > 0) {
-            tracks = more;
-          } else if (tracks.isEmpty) {
-            tracks = more;
+          try {
+            final Map<String, dynamic> body =
+                jsonDecode(res.body) as Map<String, dynamic>;
+            final List<dynamic> rawTracks =
+                (body['tracks'] as List<dynamic>?) ?? <dynamic>[];
+            final List<Track> more = rawTracks
+                .whereType<Map>()
+                .map((Map item) => _mapTrack(Map<String, dynamic>.from(item)))
+                .toList();
+            if (offset > 0) {
+              tracks = more;
+            } else if (tracks.isEmpty) {
+              tracks = more;
+            }
+          } catch (parseErr) {
+            debugPrint('[CustomApiProvider] /api/search parse error: $parseErr');
           }
         }
       }
+
+      debugPrint(
+        '[CustomApiProvider] search("$query") results: '
+        'tracks=${tracks.length} albums=${albums.length} '
+        'artists=${artists.length} playlists=${playlists.length}',
+      );
 
       // Enrich albums/artists from tracks if autocomplete was thin.
       if (albums.isEmpty || artists.isEmpty) {
@@ -343,12 +399,18 @@ class CustomApiProvider extends BaseMusicProvider {
 
     try {
       final http.Response res = await http.get(uri).timeout(const Duration(seconds: 15));
+      debugPrint(
+        '[CustomApiProvider] GET /api/trending base=$_baseUrl '
+        'lang=${language ?? "all"} p=$page → HTTP ${res.statusCode}',
+      );
       if (res.statusCode == 200) {
         final Map<String, dynamic> body = jsonDecode(res.body) as Map<String, dynamic>;
         final List<dynamic> rawTracks = (body['tracks'] as List<dynamic>?) ?? <dynamic>[];
-        final List<Track> tracks = rawTracks.map((dynamic item) {
-          return _mapTrack(item as Map<String, dynamic>);
-        }).toList();
+        final List<Track> tracks = rawTracks
+            .whereType<Map>()
+            .map((Map item) => _mapTrack(Map<String, dynamic>.from(item)))
+            .toList();
+        debugPrint('[CustomApiProvider] getTrending count=${tracks.length}');
         // Respect the backend's has_more and real pool_size; never default to 1000
         final bool hasMore = (body['has_more'] as bool?) ?? rawTracks.isNotEmpty;
         final int total = (body['total'] as num?)?.toInt() ??
@@ -359,7 +421,7 @@ class CustomApiProvider extends BaseMusicProvider {
         debugPrint('[CustomApiProvider] getTrending HTTP ${res.statusCode} for $uri');
       }
     } catch (e) {
-      debugPrint('[CustomApiProvider] getTrending error: $e');
+      debugPrint('[CustomApiProvider] getTrending error ($uri): $e');
     }
 
     return const PagedResult<Track>(items: <Track>[], total: 0);
@@ -386,14 +448,20 @@ class CustomApiProvider extends BaseMusicProvider {
 
     try {
       final http.Response res = await http.get(uri).timeout(const Duration(seconds: 20));
+      debugPrint(
+        '[CustomApiProvider] GET /api/new-releases base=$_baseUrl '
+        'lang=${language ?? "all"} p=$page → HTTP ${res.statusCode}',
+      );
       if (res.statusCode == 200) {
         final Map<String, dynamic> body = jsonDecode(res.body) as Map<String, dynamic>;
         final List<dynamic> rawTracks = (body['tracks'] as List<dynamic>?) ?? <dynamic>[];
         // DO NOT fall back to getTrending. If tracks are empty, return an honest empty result.
         // The backend may return empty 'tracks' but populated 'albums' — that is truthful.
-        final List<Track> tracks = rawTracks.map((dynamic item) {
-          return _mapTrack(item as Map<String, dynamic>);
-        }).toList();
+        final List<Track> tracks = rawTracks
+            .whereType<Map>()
+            .map((Map item) => _mapTrack(Map<String, dynamic>.from(item)))
+            .toList();
+        debugPrint('[CustomApiProvider] getNewReleases tracks=${tracks.length}');
         // Respect backend has_more; total is the real count of song tracks on this page
         final bool hasMore = (body['has_more'] as bool?) ?? false;
         final int total = (body['total'] as num?)?.toInt() ??
@@ -408,7 +476,7 @@ class CustomApiProvider extends BaseMusicProvider {
         debugPrint('[CustomApiProvider] getNewReleases HTTP ${res.statusCode} for $uri');
       }
     } catch (e) {
-      debugPrint('[CustomApiProvider] getNewReleases error: $e');
+      debugPrint('[CustomApiProvider] getNewReleases error ($uri): $e');
     }
 
     // Return honest empty — never alias to getTrending.
@@ -433,23 +501,41 @@ class CustomApiProvider extends BaseMusicProvider {
           .replace(queryParameters: qp);
       final http.Response res =
           await http.get(uri).timeout(const Duration(seconds: 20));
+      debugPrint(
+        '[CustomApiProvider] GET /api/new-releases/mixed base=$_baseUrl '
+        'lang=${language ?? "all"} → HTTP ${res.statusCode}',
+      );
       if (res.statusCode != 200) return null;
       final Map<String, dynamic> body =
           jsonDecode(res.body) as Map<String, dynamic>;
-      return ((body['items'] as List<dynamic>?) ?? <dynamic>[])
-          .whereType<Map>()
-          .map((Map m) => Map<String, dynamic>.from(m))
-          .toList();
+      final List<Map<String, dynamic>> rows =
+          ((body['items'] as List<dynamic>?) ?? <dynamic>[])
+              .whereType<Map>()
+              .map((Map m) => Map<String, dynamic>.from(m))
+              .where((Map<String, dynamic> m) {
+                final String t = (m['type']?.toString() ?? '').toLowerCase();
+                // New Releases shows songs and albums only (no playlists).
+                return t == 'song' || t == 'album';
+              })
+              .toList();
+      debugPrint(
+        '[CustomApiProvider] getNewReleasesMixedRaw filtered count=${rows.length}',
+      );
+      return rows;
     } catch (e) {
       debugPrint('[CustomApiProvider] getNewReleasesMixed error: $e');
       return null;
     }
   }
 
-  /// Maps one raw mixed row to a card model (null when unusable).
+  /// Maps one raw mixed row to a card model (null when unusable or playlist).
   MixedRelease? mapMixedRelease(Map<String, dynamic> m) {
     final String type = (m['type']?.toString() ?? '').toLowerCase();
-    final String rid = (m['id']?.toString() ?? '').trim();
+    // Explicitly exclude playlists from the New Releases shelf.
+    if (type != 'song' && type != 'album') return null;
+    final String rid = (m['id'] ?? m['album_id'] ?? m['token'] ?? '')
+        .toString()
+        .trim();
     final String title = (m['title']?.toString() ?? m['name']?.toString() ?? '')
         .trim();
     if (rid.isEmpty || title.isEmpty) return null;
@@ -458,7 +544,6 @@ class CustomApiProvider extends BaseMusicProvider {
     );
     final String lang = (m['language']?.toString() ?? '').toLowerCase();
     final String artist = (m['artist']?.toString() ?? '').trim();
-    final String sub = (m['subtitle']?.toString() ?? '').trim();
     switch (type) {
       case 'song':
         final Track t = _mapTrack(m);
@@ -497,15 +582,6 @@ class CustomApiProvider extends BaseMusicProvider {
             artworkUrl: art.isEmpty ? null : art,
             year: int.tryParse(m['year']?.toString() ?? ''),
           ),
-        );
-      case 'playlist':
-        return MixedRelease(
-          kind: MixedReleaseKind.playlist,
-          id: rid,
-          title: title,
-          subtitle: sub.isNotEmpty ? sub : 'Playlist',
-          language: lang,
-          artworkUrl: art.isEmpty ? null : art,
         );
     }
     return null;
@@ -596,6 +672,10 @@ class CustomApiProvider extends BaseMusicProvider {
         'language': item['language'] ?? '',
         'year': item['year'] ?? '',
         'album': item['album'] ?? '',
+        if (item['album_id'] != null) 'album_id': item['album_id'].toString(),
+        if (item['album_token'] != null)
+          'album_token': item['album_token'].toString(),
+        if (item['token'] != null) 'token': item['token'].toString(),
         'play_count': item['play_count'] ?? 0,
         if (item['stream_url'] != null) 'stream_url': item['stream_url'],
         if (item['download_url'] != null) 'download_url': item['download_url'],
@@ -610,16 +690,21 @@ class CustomApiProvider extends BaseMusicProvider {
     try {
       final Uri uri = Uri.parse('$_baseUrl/api/album/$cleanId');
       final http.Response res = await http.get(uri).timeout(const Duration(seconds: 15));
+      debugPrint(
+        '[CustomApiProvider] GET /api/album/$cleanId base=$_baseUrl → HTTP ${res.statusCode}',
+      );
       if (res.statusCode == 200) {
         final Map<String, dynamic> body = jsonDecode(res.body) as Map<String, dynamic>;
         final List<dynamic> rawTracks = (body['tracks'] as List<dynamic>?) ?? <dynamic>[];
-        return rawTracks
-            .whereType<Map<String, dynamic>>()
-            .map((Map<String, dynamic> m) => _mapTrack(m))
+        final List<Track> tracks = rawTracks
+            .whereType<Map>()
+            .map((Map m) => _mapTrack(Map<String, dynamic>.from(m)))
             .toList();
+        debugPrint('[CustomApiProvider] getAlbumTracks($cleanId) count=${tracks.length}');
+        return tracks;
       }
     } catch (e) {
-      debugPrint('[CustomApiProvider] getAlbumTracks error: $e');
+      debugPrint('[CustomApiProvider] getAlbumTracks($cleanId) error: $e');
     }
     return <Track>[];
   }
@@ -633,12 +718,15 @@ class CustomApiProvider extends BaseMusicProvider {
     try {
       final Uri uri = Uri.parse('$_baseUrl/api/album/$cleanId');
       final http.Response res = await http.get(uri).timeout(const Duration(seconds: 15));
+      debugPrint(
+        '[CustomApiProvider] getAlbum /api/album/$cleanId base=$_baseUrl → HTTP ${res.statusCode}',
+      );
       if (res.statusCode == 200) {
         final Map<String, dynamic> body = jsonDecode(res.body) as Map<String, dynamic>;
         final List<dynamic> rawTracks = (body['tracks'] as List<dynamic>?) ?? <dynamic>[];
         final List<Track> tracks = rawTracks
-            .whereType<Map<String, dynamic>>()
-            .map((Map<String, dynamic> m) => _mapTrack(m))
+            .whereType<Map>()
+            .map((Map m) => _mapTrack(Map<String, dynamic>.from(m)))
             .toList();
         return Album(
           id: 'custom_api:album:$cleanId',
@@ -659,7 +747,7 @@ class CustomApiProvider extends BaseMusicProvider {
         );
       }
     } catch (e) {
-      debugPrint('[CustomApiProvider] getAlbum error: $e');
+      debugPrint('[CustomApiProvider] getAlbum($cleanId) error: $e');
     }
     throw ProviderException(id, message: 'Album not found or provider unavailable.');
   }

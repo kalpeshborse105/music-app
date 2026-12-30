@@ -60,11 +60,64 @@ class AppConfig {
     defaultValue: '',
   );
 
-  /// Custom Audio Gateway API Base URL (Render / Custom Domain target)
-  static String customApiUrl = const String.fromEnvironment(
+  /// Safe fallback Custom Audio Gateway API Base URL.
+  /// Production URL should come from Supabase `app_remote_config` (Android/mobile)
+  /// or `--dart-define=CUSTOM_API_URL` (Vercel web / release builds).
+  static const String defaultCustomApiUrl =
+      'https://kalpkrut-beats-music-api.onrender.com';
+
+  static const Set<String> obsoleteCustomApiHosts = <String>{
+    'music-api-tq5i.onrender.com',
+  };
+
+  /// Raw build-time `--dart-define=CUSTOM_API_URL` value (empty when omitted).
+  static const String buildTimeCustomApiUrl = String.fromEnvironment(
     'CUSTOM_API_URL',
-    defaultValue: 'https://music-api-tq5i.onrender.com',
+    defaultValue: '',
   );
+
+  static bool get hasBuildTimeCustomApiUrl =>
+      isValidCustomApiUrl(buildTimeCustomApiUrl);
+
+  /// Custom Audio Gateway API Base URL (resolved dynamically at startup).
+  static String customApiUrl = hasBuildTimeCustomApiUrl
+      ? normalizeCustomApiUrl(buildTimeCustomApiUrl)
+      : defaultCustomApiUrl;
+
+  /// Diagnostic label showing where [customApiUrl] was resolved from.
+  static String customApiUrlSource =
+      hasBuildTimeCustomApiUrl ? 'dart-define' : 'fallback';
+
+  static String normalizeCustomApiUrl(String raw) {
+    return raw.trim().replaceAll(RegExp(r'/+$'), '');
+  }
+
+  static bool isObsoleteCustomApiUrl(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return false;
+    final Uri? uri = Uri.tryParse(raw.trim());
+    if (uri == null) return false;
+    final String host = uri.host.toLowerCase();
+    return obsoleteCustomApiHosts.contains(host);
+  }
+
+  static bool isValidCustomApiUrl(String? raw) {
+    if (raw == null) return false;
+    final String cleaned = normalizeCustomApiUrl(raw);
+    if (cleaned.isEmpty) return false;
+    final Uri? uri = Uri.tryParse(cleaned);
+    if (uri == null || !uri.hasScheme || uri.host.isEmpty) return false;
+    final String scheme = uri.scheme.toLowerCase();
+    if (scheme != 'https' && scheme != 'http') return false;
+    if (isObsoleteCustomApiUrl(cleaned)) return false;
+    return true;
+  }
+
+  static bool setResolvedCustomApiUrl(String raw, {required String source}) {
+    if (!isValidCustomApiUrl(raw)) return false;
+    customApiUrl = normalizeCustomApiUrl(raw);
+    customApiUrlSource = source;
+    return true;
+  }
 
   /// Google Cloud **Web** OAuth Client ID (public, optional in app).
   /// Supabase Dashboard holds Client ID + Secret for browser OAuth.
@@ -75,11 +128,12 @@ class AppConfig {
         '986422322069-su7f5uvackoutj3ar8679fbrrkmmqo7q.apps.googleusercontent.com',
   );
 
-  /// Load environment from .env if available
+  /// Load environment from .env if available.
+  /// Never lets a bundled `.env` override an explicit `--dart-define=CUSTOM_API_URL`
+  /// or replace it with an obsolete host.
   static void loadFromEnv(Map<String, String> env) {
-    if (env.containsKey('CUSTOM_API_URL') &&
-        env['CUSTOM_API_URL']!.isNotEmpty) {
-      customApiUrl = env['CUSTOM_API_URL']!;
+    if (!hasBuildTimeCustomApiUrl && env.containsKey('CUSTOM_API_URL')) {
+      setResolvedCustomApiUrl(env['CUSTOM_API_URL'] ?? '', source: 'env');
     }
     if (env.containsKey('SUPABASE_URL') && env['SUPABASE_URL']!.isNotEmpty) {
       supabaseUrl = env['SUPABASE_URL']!;

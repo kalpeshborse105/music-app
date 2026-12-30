@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+import '../../core/config/app_config.dart';
+
 /// Model for a track returned from the API
 class ApiTrack {
   final String id;
@@ -48,7 +50,8 @@ class ApiTrack {
 }
 
 class MusicApiService {
-  static const String baseUrl = 'https://music-api-tq5i.onrender.com';
+  static String get baseUrl =>
+      AppConfig.customApiUrl.replaceAll(RegExp(r'/+$'), '');
 
   // ─── Get a direct streamable audio URL from a YouTube video URL ─────────────
   // Uses yt-dlp's extract_info (NO download). Returns a direct CDN link that
