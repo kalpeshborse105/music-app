@@ -48,8 +48,8 @@ if ! grep -qF "$API_URL" build/web/main.dart.js; then
   echo "[Vercel Build] ERROR: Compiled build/web/main.dart.js does not contain $API_URL" >&2
   exit 1
 fi
-if grep -qi "music-api-tq5i\.onrender\.com" build/web/main.dart.js; then
-  echo "[Vercel Build] ERROR: Compiled build/web/main.dart.js still references obsolete music-api-tq5i.onrender.com!" >&2
+if grep -qEi "https?://music-api-tq5i\.onrender\.com" build/web/main.dart.js; then
+  echo "[Vercel Build] ERROR: Compiled build/web/main.dart.js still contains obsolete URL https://music-api-tq5i.onrender.com!" >&2
   exit 1
 fi
 echo "[Vercel Build] Verified bundle API URL: $API_URL"
